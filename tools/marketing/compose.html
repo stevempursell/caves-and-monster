@@ -1,0 +1,92 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'Bungee'; src: url('../../public/fonts/bungee.woff2') format('woff2'); }
+@font-face { font-family: 'Rubik'; src: url('../../public/fonts/rubik.woff2') format('woff2'); font-weight: 300 900; }
+@font-face { font-family: 'Space Mono'; src: url('../../public/fonts/spacemono-700.woff2') format('woff2'); font-weight: 700; }
+* { box-sizing: border-box; margin: 0; }
+body { background: #333; display: flex; flex-direction: column; gap: 40px; align-items: flex-start; }
+section { position: relative; overflow: hidden; background: #07060c; color: #f2eefa; flex: none; }
+canvas.bg { position: absolute; inset: 0; }
+.logo { font-family: 'Bungee'; color: #fff; line-height: 0.95; letter-spacing: 0.01em; text-shadow: 0 0 0.5em #3df5ff66, 0 0.06em 0 #0a0710; }
+.logo span { color: #3df5ff; }
+.tag { font-family: 'Space Mono'; font-weight: 700; color: #ffb45e; text-transform: uppercase; letter-spacing: 0.14em; }
+.sub { font-family: 'Rubik'; font-weight: 500; color: #b9b2cf; }
+.phone { position: absolute; border-radius: var(--r); border: var(--b) solid #2a2440; background: #0b0a14; overflow: hidden; box-shadow: 0 0 0 calc(var(--b) * 0.35) #0a0710, 0 0 calc(var(--b) * 14) var(--glow, #3df5ff33), 0 calc(var(--b) * 4) calc(var(--b) * 10) #000c; }
+.phone img { display: block; width: 100%; }
+
+/* App Store screenshots: 1320 x 2868 */
+.store { width: 1320px; height: 2868px; }
+.store .glow { position: absolute; left: 50%; top: 1500px; width: 2200px; height: 2200px; transform: translate(-50%, -50%); background: radial-gradient(circle, var(--tint) 0%, transparent 62%); opacity: 0.55; }
+.store h2 { position: absolute; left: 70px; right: 70px; top: 150px; font-family: 'Bungee'; font-weight: 400; font-size: 104px; line-height: 1.08; text-align: center; text-shadow: 0 6px 0 #0a0710, 0 0 60px #000; text-wrap: balance; }
+.store h2 em { font-style: normal; color: var(--accent); }
+.store .phone { --r: 92px; --b: 10px; left: 50%; transform: translateX(-50%); top: 500px; width: 1050px; }
+.store.zoom .phone { width: 1200px; }
+.store.tall .phone { top: 620px; }
+.store.duo .phone { width: 900px; transform: none; left: 50px; }
+.store.duo .phone.b { left: 370px; top: 1500px; }
+
+/* itch cover 1260 x 1000, social card 1200 x 630, key art 1920 x 1080 */
+.cover { width: 1260px; height: 1000px; }
+.cover .text { position: absolute; left: 80px; top: 250px; width: 640px; }
+.cover .logo { font-size: 150px; }
+.cover .tag { font-size: 30px; margin-top: 34px; }
+.cover .sub { font-size: 38px; margin-top: 30px; line-height: 1.3; }
+.cover .phone { --r: 44px; --b: 6px; width: 440px; right: 70px; top: 110px; transform: rotate(5deg); }
+
+.card { width: 1200px; height: 630px; }
+.card .text { position: absolute; left: 70px; top: 150px; width: 660px; }
+.card .logo { font-size: 128px; }
+.card .tag { font-size: 24px; margin-top: 26px; }
+.card .sub { font-size: 32px; margin-top: 22px; line-height: 1.3; }
+.card .phone { --r: 36px; --b: 5px; width: 330px; right: 90px; top: 60px; transform: rotate(5deg); }
+
+.key { width: 1920px; height: 1080px; }
+.key .text { position: absolute; left: 130px; top: 350px; width: 800px; }
+.key .logo { font-size: 176px; }
+.key .tag { font-size: 38px; margin-top: 44px; }
+.key .sub { font-size: 42px; margin-top: 34px; line-height: 1.3; }
+</style></head>
+<body>
+<script src="../art/shaft.js"></script>
+<script>
+const SHOTS = [
+  ['The only way <em>out</em> is down', '#ff8a3d', '#ff5a3d', ''],
+  ['See every hit <em>before</em> it lands', '#3df5ff', '#3d8bff', ''],
+  ['Fight where the <em>signal</em> is', '#8dff6a', '#2fbf8f', ''],
+  ['Build a kit from <em>34 cards</em> and <em>26 apps</em>', '#c88aff', '#7a4dff', 'zoom tall'],
+  ['<em>Five wardens</em> are waiting', '#8dff6a', '#3fae5a', ''],
+  ['Meet the <em>neighbours</em>', '#ffb45e', '#ff8a3d', 'duo', 7],
+];
+SHOTS.forEach(([cap, accent, tint, cls, second], i) => {
+  const s = document.createElement('section');
+  s.className = 'store ' + cls; s.id = `store-${i + 1}`;
+  s.style.setProperty('--accent', accent); s.style.setProperty('--tint', tint);
+  s.innerHTML = `<div class="glow"></div><h2>${cap}</h2><div class="phone" style="--glow:${tint}55"><img src="../../marketing/images/raw-${i + 1}.jpg"></div>` + (second ? `<div class="phone b" style="--glow:${tint}55"><img src="../../marketing/images/raw-${second}.jpg"></div>` : '');
+  document.body.appendChild(s);
+});
+
+// wide pieces: the shaft on a canvas behind the lockup
+function wide(id, cls, W, H, shaftAt, shaftScale, phone) {
+  const s = document.createElement('section');
+  s.className = cls; s.id = id;
+  const cv = document.createElement('canvas'); cv.className = 'bg'; cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(shaftAt[0], shaftAt[1], H * 0.05, shaftAt[0], shaftAt[1], W * 0.75);
+  g.addColorStop(0, '#1c1430'); g.addColorStop(0.6, '#0f0b1c'); g.addColorStop(1, '#07060c');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  shaft(c, H, shaftAt[0], shaftAt[1], shaftScale, 1747);
+  // darken the side the words sit on
+  const v = c.createLinearGradient(0, 0, W, 0);
+  v.addColorStop(0, 'rgba(7,6,12,0.92)'); v.addColorStop(0.45, 'rgba(7,6,12,0.55)'); v.addColorStop(0.75, 'rgba(7,6,12,0)');
+  c.fillStyle = v; c.fillRect(0, 0, W, H);
+  s.appendChild(cv);
+  s.insertAdjacentHTML('beforeend', `<div class="text"><div class="logo">MO<span>HOLE</span></div><div class="tag">The only way out is down</div><div class="sub">A deckbuilding cave crawl through a civilization ten thousand years under your feet.</div></div>` + (phone ? `<div class="phone"><img src="../../marketing/images/raw-${phone}.jpg"></div>` : ''));
+  document.body.appendChild(s);
+}
+wide('itch-cover', 'cover', 1260, 1000, [900, 520], 1.5, 1);
+wide('social-card', 'card', 1200, 630, [900, 330], 1.5, 1);
+wide('key-art-1920x1080', 'key', 1920, 1080, [1440, 540], 1.0, 0);
+window.ready = Promise.all([document.fonts.ready, ...[...document.images].map((im) => im.decode().catch(() => {}))]);
+</script>
+</body></html>
