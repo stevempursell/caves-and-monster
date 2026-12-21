@@ -10,7 +10,7 @@ import { LORE_BY_ID } from '../../core/content/lore';
 import { fmtData } from '../../core/format';
 import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
-import { EDITION, FREE_STRATA, hasFullGame } from '../../platform/store';
+import { EDITION, FREE_STRATA, hasFullGame, store } from '../../platform/store';
 import { h, btn, toast, sleep } from '../dom';
 import { runHeader, stratumBanner, partCard, fwCard, kitModal, replaceFirmwareModal, fwStrip, Q } from '../common';
 
@@ -307,12 +307,10 @@ export const PaywallScreen = simple((app, root) => {
     h('ul', { class: 'perks' }, h('li', null, 'One-time purchase. No ads. No subscriptions. No energy timers.'), h('li', null, 'Your current run is saved and continues right here.')),
     h('div', { class: 'row col' },
       btn('Unlock Full Connection', async () => {
-        const { store } = await import('../../platform/store');
         if (!(await store.available())) { toast('The App Store isn’t available right now', 'bad'); return; }
         if (await store.purchase()) { app.profile.full = true; app.saveProfile(); toast('Thank you! The way down is open.', 'good'); app.goRun(); }
       }, 'primary wide'),
       btn('Restore Purchase', async () => {
-        const { store } = await import('../../platform/store');
         if (await store.restore()) { app.profile.full = true; app.saveProfile(); app.goRun(); } else toast('Nothing to restore', 'bad');
       }, 'wide'),
       btn('Back to Title', () => { app.flushSave(); app.go('title'); }, 'ghost wide'),
