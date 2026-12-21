@@ -1,0 +1,43 @@
+import './style.css';
+import { App } from './ui/app';
+import { nativeBoot } from './platform/platform';
+import { clearIconCache } from './render/icons';
+import { TitleScreen, IntroScreen, SetupScreen, SettingsScreen, ArchiveScreen } from './ui/screens/menus';
+import { JobScreen } from './ui/screens/job';
+import { RouteScreen, RewardScreen, ShopScreen, EventScreen, SpringScreen, OverScreen, VictoryScreen, PaywallScreen } from './ui/screens/runscreens';
+
+async function main() {
+  const root = document.getElementById('app')!;
+  const app = new App(root);
+  app.routes = {
+    title: (a) => new TitleScreen(a),
+    intro: (a) => new IntroScreen(a),
+    setup: (a) => new SetupScreen(a),
+    settings: (a) => new SettingsScreen(a),
+    archive: (a) => new ArchiveScreen(a),
+    job: (a) => new JobScreen(a),
+    route: RouteScreen,
+    reward: RewardScreen,
+    shop: ShopScreen,
+    event: EventScreen,
+    spring: SpringScreen,
+    over: OverScreen,
+    victory: VictoryScreen,
+    paywall: PaywallScreen,
+  };
+  await app.boot();
+  try {
+    await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
+  } catch {
+    /* fonts are optional */
+  }
+  clearIconCache();
+  app.go('title');
+  nativeBoot();
+  // prevent iOS double-tap zoom & rubber-band on the game surface
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('dblclick', (e) => e.preventDefault());
+  (window as unknown as { __app: App }).__app = app;
+}
+
+main();
