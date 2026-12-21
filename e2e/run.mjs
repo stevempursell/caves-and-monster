@@ -1,13 +1,15 @@
-// End-to-end smoke test: drives the real UI (taps, not internal calls, wherever a person would tap)
-// through whole runs on emulated iPhones, and checks save/resume across a reload.
+// End-to-end test: drives the real UI with taps on emulated iPhones, through whole descents,
+// and checks save/resume across a reload.
 //
 //   node e2e/run.mjs            # needs `npm run build` first; serves dist/ with vite preview
 //   node e2e/run.mjs --shots    # also writes a screenshot of each new screen to e2e/out/
+//   node e2e/run.mjs --device=iphoneSE3   # one device only (iphone15pro | iphoneSE3)
 //
-// Run 1 ("honest"): plays with a simple greedy-ish policy until the run ends (usually a loss).
-// Run 2 ("assisted"): same policy, but each job's demand is cut to 1 KB, so the run reaches
-//   every screen type up to the Core and the victory screen. This tests UI flow, not balance;
-//   balance is covered by `npm run sim`.
+// Cave decisions come from the heuristic player in src/core/bot.ts (one action at a time); every
+// action is then performed by tapping the card, the cell or the button a person would tap.
+// Run 1 ("honest"): plays the first-run tutorial descent until it ends (usually a loss).
+// Run 2 ("assisted"): same player, but HP is topped up at the start of every cave so the run reaches
+//   every screen type, the Core and the ending. That tests UI flow, not balance (see `npm run sim`).
 // Exits non-zero on any page error, console error, stuck screen, or failed resume.
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -18,7 +20,7 @@ const { chromium, devices } = require('playwright');
 const SHOTS = process.argv.includes('--shots');
 const out = 'e2e/out';
 if (SHOTS) mkdirSync(out, { recursive: true });
-const PORT = 4175;
+const PORT = 4175 + (process.argv.find((a) => a.startsWith('--device='))?.includes('SE') ? 1 : 0);
 const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 1500));
 
@@ -26,193 +28,247 @@ const failures = [];
 const fail = (m) => { failures.push(m); console.log('  FAIL', m); };
 const browser = await chromium.launch();
 
-const DEVICES = [
+const ALL_DEVICES = [
   ['iphone15pro', { ...devices['iPhone 15 Pro'] }],
   ['iphoneSE3', { ...devices['iPhone SE'], viewport: { width: 375, height: 667 }, screen: { width: 375, height: 667 } }],
 ];
+
+const phase = (page) => page.evaluate(() => (window.__app.run ? window.__app.run.phase : 'none:' + (window.__app.screen?.constructor?.name ?? '')));
+const idle = (page) => page.waitForFunction(() => !window.__app.screen?.busy, null, { timeout: 15000 });
+
+const only = process.argv.find((a) => a.startsWith('--device='))?.split('=')[1];
+const DEVICES = ALL_DEVICES.filter(([n]) => !only || n === only);
 
 async function tapCell(page, cell) {
   const [x, y] = await page.evaluate((c) => window.__app.screen.board.clientCenter(c), cell);
   await page.mouse.click(x, y);
 }
-const phase = (page) => page.evaluate(() => (window.__app.run ? window.__app.run.phase : 'none:' + (window.__app.screen?.constructor?.name ?? '')));
 
 async function dismissOverlays(page) {
-  // tutorial "Next", lore readers, any open modal
-  for (let k = 0; k < 4; k++) {
-    const next = page.locator('.tut .btn', { hasText: /Next|Got it|Done|Start/ });
-    if (await next.count()) { await next.first().click().catch(() => {}); await page.waitForTimeout(150); continue; }
+  for (let k = 0; k < 6; k++) {
+    const intro = page.locator('.cave-intro:not(.out)');
+    if (await intro.count()) { await intro.first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(120); continue; }
+    const hint = page.locator('.tut .btn');
+    if (await hint.count()) { await hint.first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(120); continue; }
     const modalBtn = page.locator('.modal-back.in .modal .btn');
-    if (await modalBtn.count()) { await modalBtn.last().click().catch(() => {}); await page.waitForTimeout(250); continue; }
+    if (await modalBtn.count()) { await modalBtn.last().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(250); continue; }
     break;
   }
 }
 
-async function playJob(page, assisted) {
-  if (assisted) await page.evaluate(() => { const j = window.__app.run.job; j.demand = 1; window.__app.screen.renderAll(); });
-  for (let ping = 0; ping < 8; ping++) {
+/** Play the current cave to its end through the UI. Returns the number of actions taken. */
+async function playCave(page, assisted, shot) {
+  if (assisted) await page.evaluate(() => { const r = window.__app.run; r.cave.hp = r.cave.maxHp = 300; window.__app.screen.shownHp = 300; window.__app.screen.renderAll(); });
+  let actions = 0, shotMid = false;
+  for (let guard = 0; guard < 500; guard++) {
+    if ((await phase(page)) !== 'cave') break;
+    await idle(page);
     await dismissOverlays(page);
-    const jp = await page.evaluate(() => window.__app.run?.job?.phase);
-    if (jp !== 'plan') break;
-    for (let k = 0; k < 4; k++) {
-      // choose a card and the valid target that is closest to the most unserved subscribers' side of the map:
-      // a cheap heuristic, just enough to make progress through the UI
-      const mv = await page.evaluate(() => {
-        const s = window.__app.screen;
-        const job = s.job;
-        for (let i = 0; i < job.hand.length; i++) {
-          s.tapCard(i);
-          if (s.sel !== i) continue;
-          const v = [...s.board.valid];
-          s.deselect();
-          if (v.length) return { i, cell: v[Math.floor(v.length * 0.6)] };
-        }
-        return null;
-      });
-      if (!mv) break;
-      const card = page.locator('.hand .hcard').nth(mv.i);
+    const st = await page.evaluate(() => {
+      const run = window.__app.run;
+      if (!run || run.phase !== 'cave' || !run.cave || run.cave.phase !== 'play') return null;
+      return { act: window.__bot.nextAction(run), turn: run.cave.turn, awake: run.cave.mobs.filter((m) => m.awake).length };
+    });
+    if (!st) { await page.waitForTimeout(200); continue; }
+    if (!shotMid && st.awake > 0 && st.turn >= 2) { shotMid = true; await shot('cave-fight'); }
+    const a = st.act;
+    if (!a) { fail('bot returned no action'); break; }
+    actions++;
+    if (a.kind === 'tap') await tapCell(page, a.cell);
+    else if (a.kind === 'play') {
+      const card = page.locator('.hand .hcard').nth(a.i);
       await card.click();
+      if (a.target >= 0) await tapCell(page, a.target);
+      else await card.click(); // second tap plays a card that needs no target
+    } else if (a.kind === 'end') {
+      await page.locator('.controls .end').click();
+      const sure = page.locator('.modal-back.in .btn.danger');
       await page.waitForTimeout(80);
-      await tapCell(page, mv.cell); // first tap: preview
-      await page.waitForTimeout(80);
-      await tapCell(page, mv.cell); // second tap: place
-      await page.waitForTimeout(150);
-      await dismissOverlays(page);
-    }
-    await page.locator('.btn.ping').click();
-    await page.waitForTimeout(400);
-    await page.waitForFunction(() => !window.__app.screen?.busy, null, { timeout: 20000 }).catch(() => fail('ping animation never finished'));
-    await page.waitForTimeout(200);
+      if (await sure.count()) await sure.first().click();
+    } else if (a.kind === 'descend') await page.locator('.controls .descend').click();
+    await page.waitForTimeout(40);
+    // the action must have registered: either the screen went busy/finished or state changed
+    await idle(page).catch(() => fail('cave screen stayed busy'));
   }
-  // result banner → reward screen
-  await page.waitForFunction(() => window.__app.run?.phase !== 'job', null, { timeout: 15000 }).catch(() => {});
-  if ((await phase(page)) === 'job') {
-    const cont = page.locator('.result .btn, .banner .btn');
-    if (await cont.count()) await cont.first().click();
-    await page.waitForFunction(() => window.__app.run?.phase !== 'job', null, { timeout: 8000 }).catch(() => fail('job never ended'));
-  }
+  return actions;
 }
 
-async function step(page, assisted, seen, name) {
-  await dismissOverlays(page);
-  const p = await phase(page);
-  if (!seen.has(p)) {
-    seen.add(p);
-    if (SHOTS) await page.screenshot({ path: `${out}/${name}-${assisted ? 'b' : 'a'}-${String(seen.size).padStart(2, '0')}-${p}.png` });
-  }
-  switch (p) {
-    case 'route': await page.locator('.options .opt').first().click(); break;
-    case 'job': await playJob(page, assisted); break;
-    case 'reward': {
-      await page.waitForSelector('.choices .btn, .choices .card', { timeout: 6000 });
+async function playRun(page, tag, assisted, shot) {
+  const seen = new Set();
+  let caves = 0;
+  for (let guard = 0; guard < 300; guard++) {
+    await page.waitForTimeout(120);
+    const p = await phase(page);
+    if (!seen.has(p)) { seen.add(p); await page.waitForTimeout(500); await shot(`${tag}-${p}`); }
+    if (p === 'route') {
+      // prefer stops we have not seen yet, to cover every screen
+      const kinds = await page.evaluate(() => window.__app.run.options.map((o) => o.kind));
+      let i = kinds.findIndex((k) => (k === 'bazaar' && !seen.has('shop')) || (k !== 'cave' && k !== 'bazaar' && !seen.has(k)));
+      if (i < 0) i = 0;
+      await page.locator('.options .opt').nth(i).click();
+    } else if (p === 'cave') {
+      caves++;
+      const n = await playCave(page, assisted, shot);
+      if (n === 0) fail(`${tag}: cave ${caves} took no actions`);
+      await page.waitForFunction(() => window.__app.run && window.__app.run.phase !== 'cave', null, { timeout: 15000 }).catch(() => fail(`${tag}: cave did not finish`));
+    } else if (p === 'reward') {
+      await page.waitForSelector('.choices .card, .choices .btn.primary', { timeout: 8000 });
       const card = page.locator('.choices .card');
       if (await card.count()) {
         await card.first().click();
-        await page.waitForTimeout(250);
-        const rep = page.locator('.modal-back.in .card'); // firmware slots full → replace first
-        if (await rep.count()) await rep.first().click();
+        await page.waitForTimeout(200);
+        const replace = page.locator('.modal-back.in .card');
+        if (await replace.count()) await replace.first().click();
       }
-      await page.locator('.choices .btn', { hasText: 'Continue' }).click({ timeout: 6000 });
-      break;
-    }
-    case 'shop': {
-      const buyable = page.locator('.shop .card:not(.poor):not(.sold)');
-      if (await buyable.count()) { await buyable.first().click(); await page.waitForTimeout(250); await dismissOverlays(page); }
-      await page.getByText('Leave the Bazaar').click();
-      break;
-    }
-    case 'event': {
+      await page.locator('.choices .btn.primary').click();
+    } else if (p === 'shop') {
+      const buy = page.locator('.shop-grid .card:not(.sold):not(.poor)');
+      if (await buy.count()) {
+        await buy.first().click();
+        await page.waitForTimeout(200);
+        const replace = page.locator('.modal-back.in .card');
+        if (await replace.count()) await replace.first().click();
+      }
+      for (const svc of ['meal', 'upgrade', 'remove']) {
+        const b = page.locator(`.services .btn.${svc}:not([disabled])`);
+        if (await b.count()) {
+          await b.click();
+          await page.waitForTimeout(250);
+          const pick = page.locator('.modal-back.in .card:not(.disabled)');
+          if (await pick.count()) await pick.first().click();
+          await page.waitForTimeout(200);
+        }
+      }
+      await shot(`${tag}-shop-after`);
+      await page.locator('.shop > .btn.primary').click();
+    } else if (p === 'event') {
       const choice = page.locator('.event-actions .btn.choice:not([disabled])');
-      if (await choice.count()) { await choice.first().click(); await page.waitForTimeout(250); }
-      await dismissOverlays(page);
-      await page.locator('.event-actions .btn', { hasText: 'Continue' }).click({ timeout: 4000 });
-      break;
-    }
-    case 'spring': {
-      const soak = page.locator('.btn.choice:not([disabled])');
-      if (await soak.count()) {
-        await soak.first().click();
-        await page.waitForTimeout(300);
+      if (await choice.count()) { await choice.first().click(); await page.waitForTimeout(200); }
+      await page.locator('.event-actions .btn.primary').click();
+    } else if (p === 'spring') {
+      const choice = page.locator('.event-actions .btn.choice:not([disabled])');
+      if (await choice.count()) {
+        await choice.first().click();
+        await page.waitForTimeout(250);
         const pick = page.locator('.modal-back.in .card:not(.disabled)');
         if (await pick.count()) await pick.first().click();
+        await page.waitForTimeout(200);
       }
-      await page.waitForTimeout(250);
-      await page.locator('.btn', { hasText: 'Continue' }).click({ timeout: 4000 });
-      break;
-    }
-    case 'over': case 'victory': return 'end';
-    default: fail(`unexpected phase ${p}`); return 'end';
-  }
-  await page.waitForTimeout(350);
-  return 'ok';
-}
-
-async function playRun(page, name, assisted) {
-  const seen = new Set();
-  let last = '', same = 0;
-  for (let i = 0; i < 120; i++) {
-    const sig = await page.evaluate(() => { const r = window.__app.run; return r ? `${r.phase}/${r.stratum}/${r.step}/${r.job?.ping ?? ''}` : 'none'; });
-    same = sig === last ? same + 1 : 0;
-    last = sig;
-    if (same > 6) { fail(`${name}: stuck at ${sig}`); break; }
-    if ((await step(page, assisted, seen, name).catch((e) => { fail(`${name}: ${e.message.split('\n')[0]}`); return 'end'; })) === 'end') break;
-  }
-  const r = await page.evaluate(() => { const r = window.__app.run; return r && { phase: r.phase, stratum: r.stratum, step: r.step }; });
-  console.log(`  ${name} ${assisted ? 'assisted' : 'honest'} run ended:`, JSON.stringify(r), 'screens:', [...seen].join(' '));
-  return { r, seen };
-}
-
-try {
-  for (const [name, dev] of DEVICES) {
-    console.log(name);
-    const ctx = await browser.newContext({ ...dev, deviceScaleFactor: 1 });
-    const page = await ctx.newPage();
-    page.on('pageerror', (e) => fail(`${name} pageerror: ${e.message}`));
-    page.on('console', (m) => { if (m.type() === 'error') fail(`${name} console: ${m.text()}`); });
-    await page.goto(`http://localhost:${PORT}/`);
-    await page.waitForTimeout(800);
-    await page.getByText('New Descent').click();
-    await page.getByText('Skip').click({ timeout: 6000 });
-    await page.getByText('Descend').click();
-    await page.waitForTimeout(400);
-
-    // a couple of steps in, reload the page mid-run and resume from the title's Continue
-    await step(page, false, new Set(), name);
-    await page.waitForTimeout(300);
-    const before = await page.evaluate(() => JSON.stringify({ p: window.__app.run.phase, s: window.__app.run.step, k: window.__app.run.kit.length, q: window.__app.run.quartz }));
-    await page.evaluate(() => window.__app.flushSave());
-    await page.reload();
-    await page.waitForTimeout(900);
-    const cont = page.getByText('Continue', { exact: false });
-    if (!(await cont.count())) fail(`${name}: no Continue on title after reload`);
-    else {
+      const cont = page.locator('.spring .btn.primary, .spring .btn.ghost');
       await cont.first().click();
-      await page.waitForTimeout(500);
-      const after = await page.evaluate(() => JSON.stringify({ p: window.__app.run.phase, s: window.__app.run.step, k: window.__app.run.kit.length, q: window.__app.run.quartz }));
-      if (before !== after) fail(`${name}: resume mismatch ${before} vs ${after}`);
-      else console.log('  resume after reload OK', after);
+    } else if (p === 'over' || p === 'victory') {
+      return { end: p, caves, seen: [...seen] };
+    } else if (p.startsWith('none')) {
+      fail(`${tag}: lost the run (${p})`);
+      return { end: p, caves, seen: [...seen] };
     }
-
-    await playRun(page, name, false);
-    // back to title → new assisted run
-    const title = page.locator('.btn', { hasText: 'Title' });
-    if (await title.count()) await title.first().click();
-    await page.waitForTimeout(500);
-    await page.getByText('New Descent').click();
-    await page.waitForTimeout(300);
-    const skip = page.getByText('Skip');
-    if (await skip.count()) await skip.click();
-    await page.getByText('Descend').click();
-    await page.waitForTimeout(400);
-    const { r, seen } = await playRun(page, name, true);
-    if (r?.phase !== 'victory') fail(`${name}: assisted run did not reach victory (${JSON.stringify(r)})`);
-    for (const need of ['route', 'job', 'reward', 'shop']) if (!seen.has(need)) fail(`${name}: assisted run never showed ${need}`);
-    if (SHOTS) await page.screenshot({ path: `${out}/${name}-b-zz-end.png` });
-    await ctx.close();
   }
-} finally {
-  await browser.close();
-  server.kill();
+  fail(`${tag}: run did not end`);
+  return { end: 'stuck', caves, seen: [...seen] };
 }
-console.log(failures.length ? `\n${failures.length} failure(s)` : '\nE2E OK');
-process.exit(failures.length ? 1 : 0);
+
+for (const [name, dev] of DEVICES) {
+  console.log(`== ${name}`);
+  const ctx = await browser.newContext({ ...dev });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => fail(`${name}: pageerror ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && m.text().includes('draw failed'))) fail(`${name}: console ${m.text()}`); });
+  let n = 0;
+  const shot = async (label) => { if (SHOTS) await page.screenshot({ path: `${out}/${name}-${String(++n).padStart(2, '0')}-${label}.png` }); };
+
+  await page.goto(`http://localhost:${PORT}/?e2e=1`);
+  await page.waitForFunction(() => window.__app && window.__bot && window.__app.screen);
+  // "Fast turns" is a player-facing setting; the test uses it so two full descents fit in a few minutes
+  await page.evaluate(() => { window.__app.profile.settings.fast = true; window.__app.saveProfile(); });
+  await page.waitForTimeout(600);
+  await shot('title');
+
+  // ---- first launch: intro, setup, tutorial descent
+  await page.locator('.menu .btn', { hasText: 'New Descent' }).click();
+  await page.waitForSelector('.intro');
+  await page.waitForTimeout(2500);
+  await shot('intro');
+  await page.locator('.skip').click();
+  await page.waitForSelector('.setup');
+  await page.waitForTimeout(400);
+  await shot('setup');
+  await page.locator('.setup > .btn.big').click();
+  await page.waitForFunction(() => window.__app.run);
+  await page.locator('.options .opt').first().click();
+  await page.waitForSelector('.cave-screen');
+  await page.waitForTimeout(2300);
+  await shot('cave-tutorial');
+  if (!(await page.locator('.tut').count())) fail(`${name}: no tutorial hint on the first cave`);
+
+  // save/resume mid-cave: take two actions, reload, state must match
+  await dismissOverlays(page);
+  for (let k = 0; k < 2; k++) {
+    const a = await page.evaluate(() => window.__bot.nextAction(window.__app.run));
+    if (a?.kind === 'tap') await tapCell(page, a.cell);
+    await page.waitForTimeout(60);
+    await idle(page);
+    await dismissOverlays(page);
+  }
+  const snap = () => page.evaluate(() => { const c = window.__app.run.cave; return JSON.stringify([c.pos, c.steps, c.energy, c.light, c.hp, c.hand.map((x) => x.uid), window.__app.run.rng]); });
+  const before = await snap();
+  await page.evaluate(() => window.__app.flushSave());
+  await page.reload();
+  await page.waitForFunction(() => window.__app && window.__bot && window.__app.screen);
+  await page.waitForTimeout(400);
+  const cont = page.locator('.menu .btn', { hasText: 'Continue' });
+  if (!(await cont.count())) fail(`${name}: no Continue after reload`);
+  else {
+    await cont.click();
+    await page.waitForSelector('.cave-screen');
+    await page.waitForTimeout(500);
+    if ((await snap()) !== before) fail(`${name}: cave state changed across reload`);
+  }
+
+  const r1 = await playRun(page, 'honest', false, shot);
+  console.log(`  honest run: ${r1.end} after ${r1.caves} caves; screens ${r1.seen.join(',')}`);
+  await page.waitForTimeout(700);
+  await shot(`end-${r1.end}`);
+
+  // ---- second run, assisted, should reach the ending
+  if (r1.end === 'victory') await page.locator('.victory .btn.ghost').click();
+  else await page.locator('.over .btn.ghost').click();
+  await page.waitForSelector('.title');
+  await page.locator('.menu .btn', { hasText: 'New Descent' }).click();
+  await page.waitForSelector('.setup');
+  await page.locator('.setup > .btn.big').click();
+  await page.waitForFunction(() => window.__app.run);
+  const r2 = await playRun(page, 'assisted', true, shot);
+  console.log(`  assisted run: ${r2.end} after ${r2.caves} caves; screens ${r2.seen.join(',')}`);
+  await page.waitForTimeout(900);
+  await shot(`end-${r2.end}`);
+  if (r2.end !== 'victory') fail(`${name}: assisted run ended in ${r2.end}`);
+  for (const need of ['route', 'cave', 'reward', 'shop']) if (!r2.seen.includes(need) && !r1.seen.includes(need)) fail(`${name}: never saw the ${need} screen`);
+
+  // ---- menus
+  await page.locator('.victory .btn.ghost, .over .btn.ghost').first().click();
+  await page.waitForSelector('.title');
+  await page.locator('.menu .btn', { hasText: 'Archive' }).click();
+  await page.waitForSelector('.archive');
+  for (const t of ['Creatures', 'Cards', 'Apps', 'Records']) {
+    await page.locator('.tabs .tab', { hasText: t }).click();
+    await page.waitForTimeout(250);
+    await shot(`archive-${t.toLowerCase()}`);
+  }
+  await page.locator('.hud .btn').click();
+  await page.locator('.menu .btn', { hasText: 'Settings' }).click();
+  await page.waitForSelector('.settings');
+  await shot('settings');
+  const prof = await page.evaluate(() => { const p = window.__app.profile; return { runs: p.runs, wins: p.wins, tut: p.tutorialDone, guide: p.guide.length, lore: p.lore.length }; });
+  console.log('  profile', JSON.stringify(prof));
+  if (prof.runs !== 2 || prof.wins !== 1 || !prof.tut) fail(`${name}: profile not updated ${JSON.stringify(prof)}`);
+  await ctx.close();
+}
+
+await browser.close();
+server.kill();
+if (failures.length) {
+  console.log(`\nE2E FAILED (${failures.length})`);
+  for (const f of failures) console.log(' -', f);
+  process.exit(1);
+}
+console.log('\nE2E OK');

@@ -1,11 +1,11 @@
 // Edition & entitlement. The default build is the PREMIUM edition (paid up-front, everything unlocked).
-// Set VITE_EDITION=freemium to ship the free-to-try edition with a one-time "Full Connection" unlock.
+// Set VITE_EDITION=freemium to ship the free-to-try edition with a one-time full-game unlock.
 // In the freemium edition purchases go through `StoreAdapter`; wire a StoreKit plugin into
 // `nativeStore` before shipping (see docs/RELEASE.md). Until then the adapter reports the store unavailable.
 
 export type Edition = 'premium' | 'freemium';
 export const EDITION: Edition = (import.meta.env.VITE_EDITION as Edition) === 'freemium' ? 'freemium' : 'premium';
-export const PRODUCT_ID = 'com.subterranet.fullconnection';
+export const PRODUCT_ID = 'com.mohole.game.fullgame';
 export const FREE_STRATA = 2; // strata playable without the unlock (I and II)
 
 export interface StoreAdapter {

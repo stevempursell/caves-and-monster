@@ -719,7 +719,7 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
     const def = CREATURES[m.id];
     if (m.poison > 0) {
       hitMob(cave, ctx, m, m.poison, ev, false);
-      if (ctx.explorer !== 'forager') m.poison--;
+      if (ctx.explorer !== 'forager' || cave.turn % 2 === 0) m.poison--;
       if (!cave.mobs.includes(m)) continue;
     }
     if (m.stun > 0) { m.stun--; continue; }

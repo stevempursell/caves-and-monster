@@ -1,128 +1,151 @@
 import type { App } from './app';
 import type { CardInst, RunState } from '../core/types';
-import { PARTS, partText, partCost } from '../core/content/parts';
-import { FIRMWARE } from '../core/content/firmware';
-import { SUBS } from '../core/content/subscribers';
+import { CARDS, cardText, cardCost, cardRange } from '../core/content/cards';
+import { APPS } from '../core/content/apps';
+import { CREATURES } from '../core/content/creatures';
 import { STRATA } from '../core/content/strata';
 import { plan, CORE, stratumIndex } from '../core/run';
 import { iconURL } from '../render/icons';
 import { h, btn, modal } from './dom';
 
 export const Q = '◆';
+export const TITLE = 'MOHOLE';
 
 export function quartz(n: number) {
   return h('span', { class: 'quartz' }, `${Q}${n}`);
 }
 
-export function repHearts(run: RunState) {
-  const out = h('span', { class: 'rep', 'aria-label': `Reputation ${run.rep} of ${run.maxRep}` });
-  for (let i = 0; i < run.maxRep; i++) out.appendChild(h('i', { class: i < run.rep ? 'on' : '' }));
-  return out;
+export function hpPill(hp: number, max: number, block = 0) {
+  const low = hp <= Math.ceil(max / 4);
+  return h('span', { class: `hp ${low ? 'low' : ''}`, 'aria-label': `Health ${hp} of ${max}` },
+    h('i', null), `${hp}`, h('small', null, `/${max}`),
+    block > 0 ? h('span', { class: 'blk' }, `+${block}`) : null,
+  );
 }
 
 export function costPips(n: number) {
-  const el = h('span', { class: 'pips' });
-  if (n === 0) el.appendChild(h('b', { class: 'free' }, '0'));
-  for (let i = 0; i < n; i++) el.appendChild(h('b', null, '⚡'));
-  return el;
+  return h('span', { class: `cost ${n === 0 ? 'free' : ''}` }, String(n));
 }
 
-export function partCard(part: string, up = false, opts: { compact?: boolean; onTap?: () => void; cls?: string; price?: number } = {}) {
-  const p = PARTS[part];
-  return h('div', { class: `card r-${p.rarity} ${opts.compact ? 'compact' : ''} ${opts.cls ?? ''}`, onTap: opts.onTap },
-    h('div', { class: 'card-cost' }, costPips(partCost(part, up))),
-    h('img', { class: 'card-icon', src: iconURL('part', part, 112), alt: '' }),
-    h('div', { class: 'card-name' }, p.name, up ? h('span', { class: 'up' }, '+') : null),
-    opts.compact ? null : h('div', { class: 'card-text' }, partText(part, up)),
+/** Short label under a card name: what it needs to work. */
+export function cardTag(id: string, up?: boolean): string {
+  const d = CARDS[id];
+  const r = cardRange(id, up);
+  const reach: Record<string, string> = {
+    none: '', mob: `Range ${r}`, adjmob: 'Adjacent', strike: 'Adjacent', cell: `Range ${r}`, open: `Range ${r}`,
+    line: `Line ${r}`, signal: 'In signal', relay: 'Any relay',
+  };
+  const parts = [d.type === 'tech' ? 'Tech' : 'Gear', id === 'translate' ? 'Range = Bars' : reach[d.target], d.exhaust ? 'One use per cave' : ''];
+  return parts.filter(Boolean).join(' · ');
+}
+
+export function cardCard(id: string, up = false, opts: { onTap?: () => void; cls?: string; price?: number } = {}) {
+  const d = CARDS[id];
+  return h('div', { class: `card r-${d.rarity} t-${d.type} ${opts.cls ?? ''}`, onTap: opts.onTap },
+    h('div', { class: 'card-cost' }, costPips(cardCost(id, up))),
+    h('img', { class: 'card-icon', src: iconURL('card', id, 128), alt: '' }),
+    h('div', { class: 'card-name' }, d.name, up ? h('span', { class: 'up' }, '+') : null),
+    h('div', { class: 'card-tag' }, cardTag(id, up)),
+    h('div', { class: 'card-text' }, cardText(id, up)),
     opts.price !== undefined ? h('div', { class: 'card-price' }, `${Q}${opts.price}`) : null,
   );
 }
 
-export function fwCard(id: string, opts: { onTap?: () => void; cls?: string; price?: number } = {}) {
-  const f = FIRMWARE[id];
-  return h('div', { class: `card fw r-${f.rarity} ${opts.cls ?? ''}`, onTap: opts.onTap },
-    h('img', { class: 'card-icon', src: iconURL('chip', id, 112, f.rarity), alt: '' }),
-    h('div', { class: 'card-name' }, f.name),
-    h('div', { class: 'card-text' }, f.text),
+export function appCard(id: string, opts: { onTap?: () => void; cls?: string; price?: number } = {}) {
+  const d = APPS[id];
+  return h('div', { class: `card app r-${d.rarity} ${opts.cls ?? ''}`, onTap: opts.onTap },
+    h('img', { class: 'card-icon', src: iconURL('app', id, 128, d.rarity), alt: '' }),
+    h('div', { class: 'card-name' }, d.name),
+    h('div', { class: 'card-tag' }, 'App'),
+    h('div', { class: 'card-text' }, d.text),
     opts.price !== undefined ? h('div', { class: 'card-price' }, `${Q}${opts.price}`) : null,
   );
 }
 
-export function partInfo(part: string, up = false) {
-  const p = PARTS[part];
+export function cardInfo(id: string, up = false) {
+  const d = CARDS[id];
   return h('div', { class: 'info-block' },
     h('div', { class: 'info-head' },
-      h('img', { src: iconURL('part', part, 96), alt: '' }),
-      h('div', null, h('b', null, p.name, up ? '+' : ''), h('small', null, `${p.rarity} · ${p.kind === 'tx' ? 'transmitter' : p.kind}`)),
-      costPips(partCost(part, up)),
+      h('img', { src: iconURL('card', id, 96), alt: '' }),
+      h('div', null, h('b', null, d.name, up ? ' +' : ''), h('small', null, `${cardTag(id, up)} · ${cardCost(id, up)} Energy`)),
     ),
-    h('p', null, partText(part, up)),
-    h('p', { class: 'flavor' }, p.flavor),
+    h('p', null, cardText(id, up)),
+    d.type === 'tech' ? h('p', { class: 'muted' }, 'Tech runs on signal: unplayable at 0 Bars.') : null,
+    !up && CARDS[id].v[0] !== CARDS[id].v[1] ? h('p', { class: 'muted' }, `Upgraded: ${cardText(id, true)}`) : null,
+    h('p', { class: 'flavor' }, d.flavor),
   );
 }
 
-export function fwInfo(id: string) {
-  const f = FIRMWARE[id];
+export function appInfo(id: string) {
+  const d = APPS[id];
   return h('div', { class: 'info-block' },
-    h('div', { class: 'info-head' }, h('img', { src: iconURL('chip', id, 96, f.rarity), alt: '' }), h('div', null, h('b', null, f.name), h('small', null, `${f.rarity} firmware`))),
-    h('p', null, f.text),
-    h('p', { class: 'flavor' }, f.flavor),
+    h('div', { class: 'info-head' },
+      h('img', { src: iconURL('app', id, 96, d.rarity), alt: '' }),
+      h('div', null, h('b', null, d.name), h('small', { class: `r-${d.rarity}` }, `${d.rarity} app`)),
+    ),
+    h('p', null, d.text),
+    h('p', { class: 'flavor' }, d.flavor),
   );
 }
 
-export function subInfo(id: string) {
-  const s = SUBS[id];
+export function mobInfo(id: string, known = true) {
+  const d = CREATURES[id];
   return h('div', { class: 'info-block' },
-    h('div', { class: 'info-head' }, h('img', { src: iconURL('sub', id, 96), alt: '' }), h('div', null, h('b', null, s.name), h('small', null, `rate ${s.rate}${s.minBars ? ` · needs ${s.minBars}+ bars` : ''}`))),
-    h('p', null, s.text),
-    h('p', { class: 'flavor' }, `“${s.quotes[0]}”`),
+    h('div', { class: 'info-head' },
+      h('img', { src: iconURL('mob', id, 96), alt: '' }),
+      h('div', null, h('b', null, d.name), h('small', null, `${d.hp} HP · hits for ${d.atk}${d.boss ? ' · Warden' : ''}`)),
+    ),
+    h('p', null, d.text),
+    known ? h('p', { class: 'flavor' }, d.note) : h('p', { class: 'muted' }, 'Photograph one with Snapshot to file a field-guide entry.'),
   );
 }
 
-export function showFirmware(id: string) {
-  const m = modal(h('div', null, fwInfo(id), btn('Close', () => m.close(), 'ghost wide')));
+export function showApp(id: string) {
+  const m = modal(h('div', null, appInfo(id), btn('Close', () => m.close(), 'ghost wide')));
 }
 
-export function fwStrip(run: RunState) {
-  const el = h('div', { class: 'fw-strip' });
-  for (let i = 0; i < run.fwSlots; i++) {
-    const id = run.firmware[i];
-    if (id) el.appendChild(h('img', { class: 'chip', src: iconURL('chip', id, 64, FIRMWARE[id].rarity), alt: FIRMWARE[id].name, onTap: () => showFirmware(id) }));
+export function showCard(id: string, up = false) {
+  const m = modal(h('div', null, cardInfo(id, up), btn('Close', () => m.close(), 'ghost wide')));
+}
+
+export function appStrip(run: RunState) {
+  const el = h('div', { class: 'app-strip' });
+  for (let i = 0; i < run.appSlots; i++) {
+    const id = run.apps[i];
+    if (id) el.appendChild(h('img', { class: 'chip', src: iconURL('app', id, 64, APPS[id].rarity), alt: APPS[id].name, onTap: () => showApp(id) }));
     else el.appendChild(h('span', { class: 'chip empty' }));
   }
   return el;
 }
 
-/** Kit viewer. With pick, tapping a part calls pick(uid). */
-export function kitModal(kit: CardInst[], opts: { title?: string; pick?: (c: CardInst) => void; filter?: (c: CardInst) => boolean; note?: string } = {}) {
-  const sorted = [...kit].sort((a, b) => a.part.localeCompare(b.part) || Number(!!a.up) - Number(!!b.up));
+/** Kit viewer. With pick, tapping a card calls pick(uid). */
+export function kitModal(kit: CardInst[], opts: { title?: string; sub?: string; pick?: (uid: number) => void; filter?: (c: CardInst) => boolean } = {}) {
+  const sorted = [...kit].sort((a, b) => CARDS[a.id].type.localeCompare(CARDS[b.id].type) || CARDS[a.id].name.localeCompare(CARDS[b.id].name));
   const grid = h('div', { class: 'card-grid' });
   for (const c of sorted) {
     const ok = !opts.filter || opts.filter(c);
-    grid.appendChild(partCard(c.part, c.up, {
+    grid.appendChild(cardCard(c.id, c.up, {
       cls: ok ? '' : 'disabled',
-      onTap: opts.pick && ok ? () => { m.close(); opts.pick!(c); } : () => {},
+      onTap: () => {
+        if (opts.pick) { if (ok) { m.close(); opts.pick(c.uid); } } else showCard(c.id, c.up);
+      },
     }));
   }
-  const m = modal(
-    h('div', { class: 'kit-modal' },
-      h('h3', null, opts.title ?? `Your Kit (${kit.length})`),
-      opts.note ? h('p', { class: 'muted' }, opts.note) : null,
-      grid,
-      btn(opts.pick ? 'Cancel' : 'Close', () => m.close(), 'ghost wide'),
-    ),
-    { cls: 'tall' },
-  );
+  const m = modal(h('div', { class: 'kit-modal' },
+    h('h3', null, opts.title ?? `Your Kit (${kit.length})`),
+    opts.sub ? h('p', { class: 'muted' }, opts.sub) : null,
+    grid,
+    btn(opts.pick ? 'Cancel' : 'Close', () => m.close(), 'ghost wide'),
+  ), { cls: 'tall' });
   return m;
 }
 
-/** Firmware replacement picker when slots are full. */
-export function replaceFirmwareModal(run: RunState, incoming: string, onPick: (idx: number) => void) {
+export function replaceAppModal(run: RunState, incoming: string, onPick: (idx: number) => void) {
   const list = h('div', { class: 'card-grid' });
-  run.firmware.forEach((id, i) => list.appendChild(fwCard(id, { onTap: () => { m.close(); onPick(i); } })));
+  run.apps.forEach((id, i) => list.appendChild(appCard(id, { onTap: () => { m.close(); onPick(i); } })));
   const m = modal(h('div', { class: 'kit-modal' },
-    h('h3', null, 'Firmware slots full'),
-    h('p', { class: 'muted' }, `Choose firmware to scrap for ${FIRMWARE[incoming].name}.`),
+    h('h3', null, 'Storage full'),
+    h('p', { class: 'muted' }, `Choose an app to delete for ${APPS[incoming].name}.`),
     list,
     btn('Cancel', () => m.close(), 'ghost wide'),
   ), { cls: 'tall' });
@@ -130,10 +153,15 @@ export function replaceFirmwareModal(run: RunState, incoming: string, onPick: (i
 
 export function runHeader(app: App, opts: { menu?: () => void } = {}) {
   const run = app.run!;
-  return h('div', { class: 'hud' },
-    h('button', { class: 'icon-btn', 'aria-label': 'Menu', onTap: opts.menu ?? (() => pauseMenu(app)) }, h('span', { class: 'burger' })),
-    h('div', { class: 'hud-mid' }, repHearts(run), quartz(run.quartz)),
-    h('button', { class: 'icon-btn kit-btn', 'aria-label': 'Kit', onTap: () => kitModal(run.kit) }, h('img', { src: iconURL('part', 'router', 64), alt: '' }), h('span', null, run.kit.length)),
+  const strip = appStrip(run);
+  strip.prepend(h('small', { class: 'muted' }, 'APPS'));
+  return h('div', { class: 'hud-wrap' },
+    h('div', { class: 'hud' },
+      h('button', { class: 'icon-btn', 'aria-label': 'Menu', onTap: opts.menu ?? (() => pauseMenu(app)) }, h('span', { class: 'burger' })),
+      h('div', { class: 'hud-mid' }, hpPill(run.hp, run.maxHp), quartz(run.quartz)),
+      h('button', { class: 'icon-btn kit-btn', 'aria-label': 'Kit', onTap: () => kitModal(run.kit) }, h('img', { src: iconURL('card', 'pickaxe', 64), alt: '' }), h('span', null, run.kit.length)),
+    ),
+    strip,
   );
 }
 
@@ -168,14 +196,14 @@ export function howToModal() {
     h('div', { class: 'howto' },
       h('h3', null, 'How to Play'),
       h('ol', null,
-        h('li', null, h('b', null, 'Build only where there’s signal. '), 'Parts go on glowing cells. Transmitters spread the glow further.'),
-        h('li', null, h('b', null, 'Bars = money. '), 'Each subscriber pays its rate × the bars it receives (max 5). Some need a minimum.'),
-        h('li', null, h('b', null, 'Spend ⚡ Power, then PING. '), 'Every ping, the whole network pays out: total × Mult.'),
-        h('li', null, h('b', null, 'Meet the Demand '), 'before you run out of pings. Miss it and you lose Reputation (♥).'),
-        h('li', null, h('b', null, 'Reboot '), 'redraws your hand. Tap any cell to inspect it.'),
-        h('li', null, h('b', null, 'Between jobs '), 'pick new parts, buy firmware at the Bazaar, and choose your route down.'),
+        h('li', null, h('b', null, 'Find the way down. '), 'Each cave is dark until you walk it. Tap a lit cell to move; every cell costs a Step.'),
+        h('li', null, h('b', null, 'Play your Kit. '), 'You draw 5 cards a turn and have 3 Energy. Gear works anywhere.'),
+        h('li', null, h('b', null, 'Follow the signal. '), 'Relays in the walls fill the cave with the Hum. Tech cards hit harder the more Bars you stand in, and do nothing at 0.'),
+        h('li', null, h('b', null, 'Read the cave. '), 'Creatures show what they will do next. Red cells cost you HP if you end the turn there. Nothing is hidden.'),
+        h('li', null, h('b', null, 'Mind the lamp. '), 'Light burns down every turn. When it is gone, the dark starts taking HP.'),
+        h('li', null, h('b', null, 'HP does not come back '), 'between caves. Springs, meals and a few cards are all you get.'),
       ),
-      h('p', { class: 'muted' }, 'Tip: tap a card, tap a cell to preview the exact gain, tap again to build. You can also drag cards onto the board.'),
+      h('p', { class: 'muted' }, 'Tap anything on the board to see what it is. Tap a card twice to play it, or drag it onto its target.'),
       btn('Got it', () => m.close(), 'primary wide'),
     ),
   );

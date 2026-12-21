@@ -226,7 +226,10 @@ function absorb(run: RunState, res: ActResult): RunActResult {
     } else if (e.t === 'photo' && e.id) {
       run.stats.photos++;
       if (!run.photos.includes(e.id)) { run.photos.push(e.id); guide.push(e.id); }
-    } else if (e.t === 'kill') run.stats.kills++;
+    } else if (e.t === 'kill') {
+      run.stats.kills++;
+      if (e.id && !run.photos.includes(e.id)) { run.photos.push(e.id); guide.push(e.id); }
+    }
     else if (e.t === 'relay' && e.on) run.stats.relays++;
     else if (e.t === 'hit') { run.stats.damage += e.n ?? 0; run.stats.bestHit = Math.max(run.stats.bestHit, e.n ?? 0); }
     else if (e.t === 'backup') run.apps = run.apps.filter((a) => a !== 'backup');

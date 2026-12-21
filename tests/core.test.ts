@@ -12,7 +12,8 @@ import { CREATURES } from '../src/core/content/creatures';
 import { EXPLORERS } from '../src/core/content/explorers';
 import { STRATA } from '../src/core/content/strata';
 import type { CaveState } from '../src/core/types';
-import { botTurn, playRun } from '../tools/sim';
+import { botTurn } from '../src/core/bot';
+import { playRun } from '../tools/sim';
 
 const ctx = (apps: string[] = [], explorer = 'surveyor'): Ctx => ({ apps: new Set(apps), explorer, patch: 0 });
 

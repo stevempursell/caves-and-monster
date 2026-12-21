@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.subterranet.game',
-  appName: 'Subterranet',
+  appId: 'com.mohole.game',
+  appName: 'Mohole',
   webDir: 'dist',
   backgroundColor: '#08070e',
   ios: {

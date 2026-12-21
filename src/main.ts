@@ -3,7 +3,7 @@ import { App } from './ui/app';
 import { nativeBoot } from './platform/platform';
 import { clearIconCache } from './render/icons';
 import { TitleScreen, IntroScreen, SetupScreen, SettingsScreen, ArchiveScreen } from './ui/screens/menus';
-import { JobScreen } from './ui/screens/job';
+import { CaveScreen } from './ui/screens/cave';
 import { RouteScreen, RewardScreen, ShopScreen, EventScreen, SpringScreen, OverScreen, VictoryScreen, PaywallScreen } from './ui/screens/runscreens';
 
 async function main() {
@@ -15,7 +15,7 @@ async function main() {
     setup: (a) => new SetupScreen(a),
     settings: (a) => new SettingsScreen(a),
     archive: (a) => new ArchiveScreen(a),
-    job: (a) => new JobScreen(a),
+    cave: (a) => new CaveScreen(a),
     route: RouteScreen,
     reward: RewardScreen,
     shop: ShopScreen,
@@ -38,6 +38,8 @@ async function main() {
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('dblclick', (e) => e.preventDefault());
   (window as unknown as { __app: App }).__app = app;
+  // the end-to-end test drives the UI with the same heuristic player the balance simulator uses
+  if (location.search.includes('e2e=1')) import('./core/bot').then((m) => ((window as unknown as { __bot: typeof m }).__bot = m));
 }
 
 main();

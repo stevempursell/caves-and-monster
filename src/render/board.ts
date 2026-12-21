@@ -1,24 +1,15 @@
-import type { JobState } from '../core/types';
+import type { CaveState } from '../core/types';
 import type { Palette } from '../core/content/strata';
 import { STRATA } from '../core/content/strata';
-import { SUBS } from '../core/content/subscribers';
-import { PARTS } from '../core/content/parts';
-import { computeSignal, neighbors8, type Ctx, type SignalResult } from '../core/signal';
-import { subBars } from '../core/scoring';
-import { drawPart, drawSub, drawUplink } from './icons';
+import { CREATURES } from '../core/content/creatures';
+import { computeSignal, deadCells, type Ctx, type SignalResult } from '../core/signal';
+import { exitOpen, type Forecast, type TapAction } from '../core/cave';
+import { drawMob, drawThing } from './icons';
 
 interface FloatText { x: number; y: number; text: string; color: string; t0: number; dur: number; size: number; }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; }
 interface Ring { x: number; y: number; r0: number; r1: number; t0: number; dur: number; color: string; w: number; }
-
-export interface PreviewState {
-  cell: number;
-  part: string;
-  up?: boolean;
-  sig: SignalResult | null;
-  gain: number;
-  valid: boolean;
-}
+interface Flash { cells: number[]; color: string; t0: number; dur: number; }
 
 function hash(i: number, k = 0) {
   let h = (i * 374761393 + k * 668265263) | 0;
@@ -35,13 +26,24 @@ export class BoardView {
   oy = 0;
   cssW = 0;
   cssH = 0;
-  job: JobState | null = null;
+  cave: CaveState | null = null;
   rules: Ctx | null = null;
   sig: SignalResult | null = null;
   pal: Palette = STRATA[0].pal;
+  /** cells the selected card can target */
   valid = new Set<number>();
-  preview: PreviewState | null = null;
+  /** what a tap would do with no card selected */
+  moves = new Map<number, TapAction>();
+  /** HP you would lose ending the turn on each reachable cell */
+  danger = new Map<number, number>();
+  forecast: Forecast | null = null;
+  /** cells the Auditor is about to sweep */
+  aimed: number[] = [];
+  target = -1;
   inspect = -1;
+  explorerColor = '#ffc35a';
+  flashes: Flash[] = [];
+  private disp = new Map<number, [number, number]>();
   highlight: number[] = []; // tutorial highlight cells
   floats: FloatText[] = [];
   parts: Particle[] = [];
@@ -55,6 +57,7 @@ export class BoardView {
   private running = false;
   private t0 = performance.now();
   private lastRing = new Map<number, number>();
+  private lunge = new Map<number, { to: number; t0: number }>();
   onTap: (cell: number) => void = () => {};
 
   constructor(parent: HTMLElement) {
@@ -104,37 +107,38 @@ export class BoardView {
   }
 
   private layout() {
-    if (!this.job) return;
+    if (!this.cave) return;
     const pad = 6;
-    this.cs = Math.floor(Math.min((this.cssW - pad * 2) / this.job.w, (this.cssH - pad * 2) / this.job.h));
-    this.ox = Math.round((this.cssW - this.cs * this.job.w) / 2);
-    this.oy = Math.round((this.cssH - this.cs * this.job.h) / 2);
+    this.cs = Math.floor(Math.min((this.cssW - pad * 2) / this.cave.w, (this.cssH - pad * 2) / this.cave.h));
+    this.ox = Math.round((this.cssW - this.cs * this.cave.w) / 2);
+    this.oy = Math.round((this.cssH - this.cs * this.cave.h) / 2);
   }
 
-  setJob(job: JobState, rules: Ctx) {
-    const sizeChanged = !this.job || this.job.w !== job.w || this.job.h !== job.h;
-    this.job = job;
+  setCave(cave: CaveState, rules: Ctx) {
+    const sizeChanged = !this.cave || this.cave.w !== cave.w || this.cave.h !== cave.h;
+    this.cave = cave;
     this.rules = rules;
-    this.pal = STRATA[Math.min(job.stratum, STRATA.length - 1)].pal;
-    this.sig = computeSignal(job, rules);
+    this.pal = STRATA[Math.min(cave.stratum, STRATA.length - 1)].pal;
+    this.sig = computeSignal(cave, rules);
     if (sizeChanged) this.layout();
   }
 
-  refresh() {
-    if (this.job && this.rules) this.sig = computeSignal(this.job, this.rules);
+  refresh(rules?: Ctx) {
+    if (rules) this.rules = rules;
+    if (this.cave && this.rules) this.sig = computeSignal(this.cave, this.rules);
   }
 
   cellAt(clientX: number, clientY: number): number {
-    if (!this.job) return -1;
+    if (!this.cave) return -1;
     const r = this.canvas.getBoundingClientRect();
     const x = Math.floor((clientX - r.left - this.ox) / this.cs);
     const y = Math.floor((clientY - r.top - this.oy) / this.cs);
-    if (x < 0 || y < 0 || x >= this.job.w || y >= this.job.h) return -1;
-    return y * this.job.w + x;
+    if (x < 0 || y < 0 || x >= this.cave.w || y >= this.cave.h) return -1;
+    return y * this.cave.w + x;
   }
 
   center(cell: number): [number, number] {
-    const w = this.job!.w;
+    const w = this.cave!.w;
     return [this.ox + (cell % w) * this.cs + this.cs / 2, this.oy + Math.floor(cell / w) * this.cs + this.cs / 2];
   }
 
@@ -165,15 +169,26 @@ export class BoardView {
   doShake(a: number) {
     if (!this.reduceMotion) this.shake = Math.max(this.shake, a);
   }
+  flash(cells: number[], color: string, dur = 0.5) {
+    this.flashes.push({ cells, color, t0: this.time, dur });
+  }
+  /** a creature lunges at a cell and snaps back */
+  doLunge(uid: number, to: number) {
+    this.lunge.set(uid, { to, t0: this.time });
+  }
+  /** make a token appear at its cell instead of gliding from where it last was */
+  snap(id: number) {
+    this.disp.delete(id);
+  }
 
   // ---------------- drawing ----------------
-  private terrainKey(job: JobState) {
+  private terrainKey(job: CaveState) {
     let k = `${this.cs}|${this.dpr}|${job.stratum}|`;
-    for (const c of job.cells) k += c.t[0] + (c.ex ? 1 : 0) + (c.capped ? 'c' : '') + (c.item ? c.item[0] : '');
+    for (const c of job.cells) k += c.t[0] + (c.seen ? 1 : 0) + (c.poi === 'geode' ? 'g' : '');
     return k;
   }
 
-  private buildStatic(job: JobState) {
+  private buildStatic(job: CaveState) {
     const L = this.staticLayer;
     L.width = this.canvas.width;
     L.height = this.canvas.height;
@@ -239,7 +254,7 @@ export class BoardView {
           c.fillStyle = k % 2 ? pal.rockHi : '#00000044';
           c.fillRect(x + hash(i, k + 20) * cs * 0.8 + cs * 0.1, y + hash(i, k + 30) * cs * 0.8 + cs * 0.1, 2, 2);
         }
-        if (cell.ex && cell.item === 'geode') {
+        if (cell.seen && cell.poi === 'geode') {
           c.fillStyle = '#c88aff';
           c.shadowColor = '#c88aff';
           c.shadowBlur = 8;
@@ -250,16 +265,6 @@ export class BoardView {
             c.fill();
           }
           c.shadowBlur = 0;
-        }
-        if (cell.ex && cell.item === 'junk') {
-          for (let k = 0; k < 5; k++) {
-            c.fillStyle = ['#8a92a6', '#ff8a3d', '#d9d2c3', '#5a6070', '#3df5ff'][k];
-            c.save();
-            c.translate(x + cs * (0.25 + hash(i, k + 40) * 0.5), y + cs * (0.3 + hash(i, k + 50) * 0.4));
-            c.rotate(hash(i, k) * 6);
-            c.fillRect(-cs * 0.12, -cs * 0.05, cs * 0.24, cs * 0.1);
-            c.restore();
-          }
         }
       }
       if (cell.t === 'crystal') {
@@ -282,10 +287,7 @@ export class BoardView {
       }
       if (cell.t === 'vent') {
         const cx = x + cs / 2, cy = y + cs / 2;
-        if (cell.capped) {
-          c.fillStyle = '#5a6070';
-          c.beginPath(); c.arc(cx, cy, cs * 0.32, 0, Math.PI * 2); c.fill();
-        } else {
+        {
           const g = c.createRadialGradient(cx, cy, 1, cx, cy, cs * 0.45);
           g.addColorStop(0, '#ffd84a'); g.addColorStop(0.35, '#ff5a3d'); g.addColorStop(1, 'rgba(255,90,61,0)');
           c.fillStyle = g;
@@ -299,53 +301,39 @@ export class BoardView {
     c.restore();
   }
 
-  private buildFog(job: JobState) {
+  private buildFog(cave: CaveState) {
     const L = this.fogLayer;
     L.width = this.canvas.width;
     L.height = this.canvas.height;
     const c = L.getContext('2d')!;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const cs = this.cs, W = job.w;
+    const cs = this.cs, W = cave.w;
     c.fillStyle = '#020104';
     c.fillRect(0, 0, this.cssW, this.cssH);
     c.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < job.cells.length; i++) {
-      if (!job.cells[i].ex) continue;
+    for (let i = 0; i < cave.cells.length; i++) {
+      if (!cave.cells[i].seen) continue;
       const x = this.ox + (i % W) * cs + cs / 2, y = this.oy + Math.floor(i / W) * cs + cs / 2;
-      const g = c.createRadialGradient(x, y, cs * 0.3, x, y, cs * 1.05);
+      const g = c.createRadialGradient(x, y, cs * 0.35, x, y, cs * 0.95);
       g.addColorStop(0, 'rgba(0,0,0,1)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g;
-      c.fillRect(x - cs * 1.1, y - cs * 1.1, cs * 2.2, cs * 2.2);
+      c.fillRect(x - cs, y - cs, cs * 2, cs * 2);
     }
     c.globalCompositeOperation = 'source-over';
-    // fringe hints: faint "?" where something sits just beyond the light
-    for (let i = 0; i < job.cells.length; i++) {
-      if (job.cells[i].ex) continue;
-      const near = neighbors8(job, i).some((n) => job.cells[n].ex);
-      if (!near) continue;
-      const has = job.subs.some((s) => s.cell === i) || job.cells[i].item === 'cache';
-      if (!has) continue;
-      const x = this.ox + (i % W) * cs + cs / 2, y = this.oy + Math.floor(i / W) * cs + cs / 2;
-      c.fillStyle = 'rgba(255,255,255,0.22)';
-      c.font = `600 ${Math.round(cs * 0.42)}px Rubik, sans-serif`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText('?', x, y);
-    }
   }
 
   draw() {
-    const job = this.job;
+    const cave = this.cave;
     const c = this.c;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    if (!job || !this.sig || this.cs < 8) return;
+    if (!cave || !this.sig || this.cs < 8) return;
     const t = this.time;
-    const key = this.terrainKey(job);
+    const key = this.terrainKey(cave);
     if (key !== this.staticKey) {
-      this.buildStatic(job);
-      this.buildFog(job);
+      this.buildStatic(cave);
+      this.buildFog(cave);
       this.staticKey = key;
     }
     let sx = 0, sy = 0;
@@ -357,18 +345,27 @@ export class BoardView {
     c.setTransform(1, 0, 0, 1, sx * this.dpr, sy * this.dpr);
     c.drawImage(this.staticLayer, 0, 0);
     c.setTransform(this.dpr, 0, 0, this.dpr, sx * this.dpr, sy * this.dpr);
-    const cs = this.cs, W = job.w;
-    const sig = this.preview?.sig ?? this.sig;
+    const cs = this.cs, W = cave.w;
+    const sig = this.sig;
     const pos = (i: number): [number, number] => [this.ox + (i % W) * cs, this.oy + Math.floor(i / W) * cs];
+    const seen = (i: number) => cave.cells[i].seen;
+    const text = (s: string, x: number, y: number, size: number, color: string, stroke = true) => {
+      c.font = `700 ${Math.round(size)}px "Space Mono", monospace`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      if (stroke) { c.lineWidth = 3; c.strokeStyle = '#05030a'; c.strokeText(s, x, y); }
+      c.fillStyle = color;
+      c.fillText(s, x, y);
+    };
 
-    // signal field
+    // the Hum: signal field
     c.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < job.cells.length; i++) {
+    for (let i = 0; i < cave.cells.length; i++) {
       const b = sig.bars[i];
-      if (b < 1 || job.cells[i].t === 'rock') continue;
+      if (b < 1 || cave.cells[i].t === 'rock') continue;
       const [x, y] = pos(i);
       const shimmer = this.reduceMotion ? 0 : Math.sin(t * 2 + i * 0.7) * 0.02;
-      const a = 0.07 + b * 0.06 + shimmer;
+      const a = 0.06 + b * 0.055 + shimmer;
       const g = c.createRadialGradient(x + cs / 2, y + cs / 2, 0, x + cs / 2, y + cs / 2, cs * 0.75);
       g.addColorStop(0, hexA(this.pal.signal, a * 1.6));
       g.addColorStop(1, hexA(this.pal.signal, 0));
@@ -377,23 +374,9 @@ export class BoardView {
     }
     c.globalCompositeOperation = 'source-over';
 
-    // preview: newly covered cells outline
-    if (this.preview?.sig) {
-      for (let i = 0; i < job.cells.length; i++) {
-        if (this.preview.sig.bars[i] >= 1 && this.sig.bars[i] < 1 && job.cells[i].t !== 'rock') {
-          const [x, y] = pos(i);
-          c.strokeStyle = hexA(this.pal.signal, 0.6);
-          c.setLineDash([3, 3]);
-          c.lineWidth = 1.5;
-          c.strokeRect(x + 3, y + 3, cs - 6, cs - 6);
-          c.setLineDash([]);
-        }
-      }
-    }
-
     // moss
-    for (let i = 0; i < job.cells.length; i++) {
-      if (!job.cells[i].moss) continue;
+    for (let i = 0; i < cave.cells.length; i++) {
+      if (!cave.cells[i].moss) continue;
       const [x, y] = pos(i);
       for (let k = 0; k < 9; k++) {
         const px = x + cs * (0.12 + hash(i, k) * 0.76), py = y + cs * (0.12 + hash(i, k + 7) * 0.76);
@@ -405,162 +388,193 @@ export class BoardView {
       c.globalAlpha = 1;
     }
 
-    // dead zones
-    for (const d of job.dead) {
+    // dead air (fixed pockets, and the Silence's aura)
+    const dead = deadCells(cave);
+    for (const d of dead) {
+      if (cave.cells[d].t === 'rock') continue;
       const [x, y] = pos(d);
       const cx = x + cs / 2, cy = y + cs / 2;
-      const g = c.createRadialGradient(cx, cy, 0, cx, cy, cs * 0.7);
-      g.addColorStop(0, 'rgba(0,0,0,0.95)');
-      g.addColorStop(0.7, 'rgba(10,5,20,0.7)');
+      const g = c.createRadialGradient(cx, cy, 0, cx, cy, cs * 0.72);
+      g.addColorStop(0, 'rgba(0,0,0,0.8)');
+      g.addColorStop(0.7, 'rgba(10,5,20,0.55)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g;
-      c.beginPath(); c.arc(cx, cy, cs * 0.7, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = 'rgba(200,180,255,0.25)';
+      c.beginPath(); c.arc(cx, cy, cs * 0.72, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(200,180,255,0.22)';
       c.lineWidth = 1;
-      for (let k = 0; k < 3; k++) {
-        c.beginPath();
-        c.arc(cx, cy, cs * (0.2 + k * 0.13), t * (k % 2 ? 1 : -1.3) + k, t * (k % 2 ? 1 : -1.3) + k + 2.5);
-        c.stroke();
-      }
+      c.beginPath();
+      c.arc(cx, cy, cs * 0.3, t * 0.8 + d, t * 0.8 + d + 2.5);
+      c.stroke();
     }
 
-    // valid-target hints
-    if (this.valid.size) {
-      const pulse = 0.35 + Math.sin(t * 5) * 0.15;
-      for (const i of this.valid) {
+    // where a step would hurt
+    for (const [i, dmg] of this.danger) {
+      if (dmg <= 0) continue;
+      const [x, y] = pos(i);
+      c.fillStyle = `rgba(255,80,80,${0.14 + Math.min(0.2, dmg * 0.02)})`;
+      c.beginPath(); c.roundRect(x + 2, y + 2, cs - 4, cs - 4, 6); c.fill();
+    }
+    // sweep the Auditor has lined up
+    if (this.aimed.length) {
+      const p = 0.25 + Math.sin(t * 7) * 0.12;
+      for (const i of this.aimed) {
         const [x, y] = pos(i);
-        c.strokeStyle = hexA('#ffffff', pulse);
-        c.lineWidth = 1.5;
-        c.beginPath(); c.roundRect(x + 4, y + 4, cs - 8, cs - 8, 6); c.stroke();
+        c.fillStyle = `rgba(255,90,61,${p})`;
+        c.fillRect(x + 1, y + 1, cs - 2, cs - 2);
       }
     }
 
-    // transmitter rings
-    const now = t;
-    if (this.sig) {
-      for (const tx of this.sig.txs) {
-        if (!tx.online) continue;
-        const period = 2.4;
-        const last = this.lastRing.get(tx.uid) ?? -99;
-        if (!this.reduceMotion && now - last > period) {
-          this.lastRing.set(tx.uid, now + Math.random() * 0.6);
-          const [cx, cy] = this.center(tx.cell);
-          this.rings.push({ x: cx, y: cy, r0: cs * 0.25, r1: Math.max(cs, tx.power * cs * 0.95), t0: now, dur: 1.8, color: this.pal.signal, w: 1.5 });
+    // where you can walk / what you can use
+    if (!this.valid.size) {
+      for (const [i, a] of this.moves) {
+        const [x, y] = pos(i);
+        const cx = x + cs / 2, cy = y + cs / 2;
+        if (a.kind === 'move') {
+          const dmg = this.danger.get(i) ?? 0;
+          c.fillStyle = dmg > 0 ? 'rgba(255,150,150,0.75)' : 'rgba(255,255,255,0.5)';
+          c.beginPath(); c.arc(cx, cy, cs * 0.07, 0, Math.PI * 2); c.fill();
+          if (dmg > 0) text(`−${dmg}`, x + cs * 0.76, y + cs * 0.2, cs * 0.24, '#ff9a9a');
+        } else {
+          const p = 0.5 + Math.sin(t * 5) * 0.3;
+          c.strokeStyle = hexA(a.kind === 'relay' ? this.pal.signal : '#c88aff', p);
+          c.lineWidth = 2.5;
+          c.beginPath(); c.roundRect(x + 3, y + 3, cs - 6, cs - 6, 8); c.stroke();
         }
       }
     }
+    if (this.valid.size) {
+      const pulse = 0.45 + Math.sin(t * 5) * 0.2;
+      for (const i of this.valid) {
+        const [x, y] = pos(i);
+        c.fillStyle = hexA('#ffe27a', 0.08);
+        c.strokeStyle = hexA('#ffe27a', pulse);
+        c.lineWidth = 2;
+        c.beginPath(); c.roundRect(x + 3, y + 3, cs - 6, cs - 6, 7); c.fill(); c.stroke();
+      }
+    }
 
-    // items: caches
-    for (let i = 0; i < job.cells.length; i++) {
-      const cell = job.cells[i];
-      if (cell.item !== 'cache' || !cell.ex) continue;
+    // things worth walking to
+    for (let i = 0; i < cave.cells.length; i++) {
+      const p = cave.cells[i].poi;
+      if (!p || p === 'geode' || !seen(i)) continue;
       const [x, y] = pos(i);
-      const bob = Math.sin(t * 3 + i) * 2;
-      c.save();
-      c.shadowColor = '#ffe27a';
-      c.shadowBlur = 12;
-      c.fillStyle = '#2c2f45';
-      c.beginPath(); c.roundRect(x + cs * 0.34, y + cs * 0.24 + bob, cs * 0.32, cs * 0.52, 4); c.fill();
-      c.fillStyle = '#ffe27a';
-      c.fillRect(x + cs * 0.39, y + cs * 0.3 + bob, cs * 0.22, cs * 0.3);
-      c.restore();
+      const bob = this.reduceMotion ? 0 : Math.sin(t * 2.5 + i) * cs * 0.03;
+      drawThing(c, p, x + cs / 2, y + cs / 2 + bob, cs * 0.72);
+    }
+    // the way down
+    if (cave.exit >= 0 && seen(cave.exit)) {
+      const [x, y] = pos(cave.exit);
+      drawThing(c, 'exit', x + cs / 2, y + cs / 2, cs * 0.92, { on: exitOpen(cave) });
+    }
+    // relays
+    for (const r of cave.relays) {
+      if (!seen(r.cell)) continue;
+      const [x, y] = pos(r.cell);
+      drawThing(c, 'relay', x + cs / 2, y + cs / 2, cs * 0.92, { on: r.on, color: this.pal.signal });
+      if (r.on && !this.reduceMotion) {
+        const last = this.lastRing.get(r.cell) ?? -99;
+        if (t - last > 2.6) {
+          this.lastRing.set(r.cell, t + Math.random() * 0.6);
+          this.rings.push({ x: x + cs / 2, y: y + cs * 0.3, r0: cs * 0.2, r1: cs * 3, t0: t, dur: 2, color: this.pal.signal, w: 1.5 });
+        }
+      }
+    }
+    // things you set down
+    for (const d of cave.deploys) {
+      const [x, y] = pos(d.cell);
+      drawThing(c, d.kind, x + cs / 2, y + cs / 2, cs * 0.7);
+      if (d.kind !== 'snare') text(String(d.life), x + cs * 0.8, y + cs * 0.82, cs * 0.24, '#ffffff');
     }
 
-    // uplink
+    // smooth token positions
+    const glide = (id: number, cell: number): [number, number] => {
+      const [tx, ty] = this.center(cell);
+      const d = this.disp.get(id);
+      if (!d || this.reduceMotion) { this.disp.set(id, [tx, ty]); return [tx, ty]; }
+      d[0] += (tx - d[0]) * 0.3;
+      d[1] += (ty - d[1]) * 0.3;
+      return d;
+    };
+
+    // creatures
+    for (const m of cave.mobs) {
+      if (!seen(m.cell)) continue;
+      let [mx, my] = glide(m.uid, m.cell);
+      const lg = this.lunge.get(m.uid);
+      if (lg) {
+        const k = (t - lg.t0) / 0.28;
+        if (k >= 1) this.lunge.delete(m.uid);
+        else {
+          const [lx, ly] = this.center(lg.to);
+          const a = Math.sin(k * Math.PI) * 0.55;
+          mx += (lx - mx) * a; my += (ly - my) * a;
+        }
+      }
+      const def = CREATURES[m.id];
+      const size = cs * (def.boss ? 1.1 : 0.86);
+      const breathe = this.reduceMotion || !m.awake ? 0 : Math.sin(t * 3 + m.uid) * cs * 0.015;
+      if (def.boss) {
+        c.fillStyle = 'rgba(255,60,60,0.12)';
+        c.beginPath(); c.arc(mx, my, cs * 0.6, 0, Math.PI * 2); c.fill();
+      }
+      drawMob(c, m.id, mx, my + breathe, size, { dim: !m.awake });
+      // HP pill
+      const hw = cs * 0.52, hy = my + cs * 0.36;
+      c.fillStyle = '#05030a';
+      c.beginPath(); c.roundRect(mx - hw / 2 - 1, hy - 1, hw + 2, cs * 0.2 + 2, 4); c.fill();
+      c.fillStyle = m.poison > 0 ? '#6be36b' : '#ff5a5a';
+      c.beginPath(); c.roundRect(mx - hw / 2, hy, hw * Math.max(0.06, m.hp / m.maxHp), cs * 0.2, 3); c.fill();
+      text(String(m.hp), mx, hy + cs * 0.11, cs * 0.21, '#ffffff');
+      // what it is about to do
+      const f = this.forecast?.mobs.get(m.uid);
+      let badge = '', bcol = '#ffffff', bbg = '#05030a';
+      if (!m.awake) { badge = 'z'; bcol = '#9a93b3'; }
+      else if (m.stun > 0) { badge = '✱'; bcol = '#ffe27a'; }
+      else if (m.docile > 0) { badge = '♪'; bcol = '#7dff7a'; }
+      else if (f?.note === 'aim') { badge = '◎'; bcol = '#ff9a4a'; }
+      else if (f && f.dmg > 0) { badge = String(f.dmg); bbg = '#c42b2b'; }
+      else if (f?.note === 'beam') { badge = '!'; bbg = '#c42b2b'; }
+      else if (f?.note === 'drain') { badge = '⌁'; bcol = '#3df5ff'; }
+      else if (f?.moves) { badge = '›'; bcol = '#ffc35a'; }
+      if (badge) {
+        const bx = mx + cs * 0.3, by = my - cs * 0.32;
+        c.fillStyle = bbg;
+        c.beginPath(); c.arc(bx, by, cs * 0.17, 0, Math.PI * 2); c.fill();
+        c.lineWidth = 1.5; c.strokeStyle = '#05030a'; c.stroke();
+        text(badge, bx, by + 0.5, cs * 0.23, bcol, false);
+      }
+      if (m.poison > 0) text(`☣${m.poison}`, mx - cs * 0.28, my - cs * 0.32, cs * 0.2, '#6be36b');
+    }
+
+    // you
     {
-      const [x, y] = pos(job.uplink);
-      drawUplink(c, x + cs / 2, y + cs / 2, cs * 0.92, t, this.pal.signal);
-    }
-
-    // subscribers
-    for (const s of job.subs) {
-      if (!job.cells[s.cell].ex) continue;
-      const [x, y] = pos(s.cell);
-      const bars = this.rules ? subBars(job, this.rules, sig, s.cell) : sig.bars[s.cell];
-      const def = SUBS[s.id];
-      const ok = bars >= 1 && (!def.minBars || bars >= def.minBars);
-      const lit = ok;
-      if (lit) {
-        c.save();
-        c.globalCompositeOperation = 'lighter';
-        const g = c.createRadialGradient(x + cs / 2, y + cs * 0.6, 0, x + cs / 2, y + cs * 0.6, cs * 0.6);
-        g.addColorStop(0, hexA(this.pal.warm, 0.35));
-        g.addColorStop(1, hexA(this.pal.warm, 0));
-        c.fillStyle = g;
-        c.fillRect(x - cs * 0.2, y - cs * 0.1, cs * 1.4, cs * 1.4);
-        c.restore();
-      }
-      drawSub(c, s.id, x + cs / 2, y + cs * 0.58, cs * 0.84, { lit, dim: bars < 1 });
-      // bar meter
-      const mx = x + cs * 0.1, my = y + cs * 0.06, bw = cs * 0.09, gap = cs * 0.03;
-      for (let k = 0; k < 5; k++) {
-        const bh = cs * (0.06 + k * 0.035);
-        const on = k < bars;
-        const need = def.minBars && k < def.minBars;
-        c.fillStyle = on ? (ok ? this.pal.signal : '#ff5a5a') : need ? 'rgba(255,90,90,0.35)' : 'rgba(255,255,255,0.18)';
-        c.fillRect(mx + k * (bw + gap), my + cs * 0.2 - bh, bw, bh);
-      }
-      if (bars >= 5) {
-        c.fillStyle = hexA('#ffffff', 0.6 + Math.sin(t * 6) * 0.3);
-        c.beginPath(); c.arc(x + cs * 0.82, y + cs * 0.14, 2.5, 0, Math.PI * 2); c.fill();
+      const [px, py] = glide(-1, cave.pos);
+      const lit = cave.light > 0;
+      const g = c.createRadialGradient(px, py, 0, px, py, cs * (lit ? 1.5 : 0.8));
+      g.addColorStop(0, `rgba(255,220,150,${lit ? 0.2 : 0.08})`);
+      g.addColorStop(1, 'rgba(255,220,150,0)');
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = g;
+      c.beginPath(); c.arc(px, py, cs * 1.5, 0, Math.PI * 2); c.fill();
+      c.globalCompositeOperation = 'source-over';
+      const bob = this.reduceMotion ? 0 : Math.sin(t * 2.2) * cs * 0.02;
+      drawThing(c, 'explorer', px, py + bob, cs * 0.92, { color: this.explorerColor });
+      if (cave.block > 0) {
+        const bx = px - cs * 0.32, by = py - cs * 0.3;
+        c.fillStyle = '#8ab4ff';
+        c.beginPath(); c.moveTo(bx, by - cs * 0.17); c.lineTo(bx + cs * 0.16, by - cs * 0.1); c.lineTo(bx + cs * 0.13, by + cs * 0.1); c.lineTo(bx, by + cs * 0.19); c.lineTo(bx - cs * 0.13, by + cs * 0.1); c.lineTo(bx - cs * 0.16, by - cs * 0.1); c.closePath();
+        c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#05030a'; c.stroke();
+        text(String(cave.block), bx, by + 1, cs * 0.2, '#05030a', false);
       }
     }
 
-    // placed parts
-    for (const p of job.placed) {
-      const [x, y] = pos(p.cell);
-      const tx = this.sig.txs.find((q) => q.uid === p.uid);
-      const offline = tx && !tx.online;
-      if (PARTS[p.part].kind === 'tx' && !offline) {
-        c.save();
-        c.shadowColor = this.pal.signal;
-        c.shadowBlur = 14;
-        drawPart(c, p.part, x + cs / 2, y + cs / 2, cs * 0.82);
-        c.restore();
-      } else drawPart(c, p.part, x + cs / 2, y + cs / 2, cs * 0.82, { dim: !!offline });
-      if (p.up) {
-        c.fillStyle = '#7dff7a';
-        c.font = `800 ${Math.round(cs * 0.3)}px Rubik, sans-serif`;
-        c.textAlign = 'center';
-        c.fillText('+', x + cs * 0.84, y + cs * 0.3);
-      }
-      if (tx && tx.online && PARTS[p.part].kind === 'tx') {
-        c.fillStyle = '#000000aa';
-        c.beginPath(); c.roundRect(x + cs * 0.02, y + cs * 0.68, cs * 0.34, cs * 0.3, 4); c.fill();
-        c.fillStyle = this.pal.signal;
-        c.font = `700 ${Math.round(cs * 0.24)}px "Space Mono", monospace`;
-        c.textAlign = 'center';
-        c.textBaseline = 'middle';
-        c.fillText(String(tx.power), x + cs * 0.19, y + cs * 0.84);
-      }
-      if (offline) {
-        c.strokeStyle = '#ff5a5a';
-        c.lineWidth = 3;
-        c.beginPath(); c.moveTo(x + cs * 0.3, y + cs * 0.3); c.lineTo(x + cs * 0.7, y + cs * 0.7); c.moveTo(x + cs * 0.7, y + cs * 0.3); c.lineTo(x + cs * 0.3, y + cs * 0.7); c.stroke();
-      }
-      const life = PARTS[p.part].life;
-      if (life && !(this.rules?.fw.has('hotspothero') && p.part === 'hotspot')) {
-        c.fillStyle = '#ff8a3d';
-        c.font = `700 ${Math.round(cs * 0.22)}px "Space Mono", monospace`;
-        c.textAlign = 'right';
-        c.textBaseline = 'top';
-        c.fillText(`${life - p.age}`, x + cs - 3, y + 3);
-      }
-    }
-
-    // preview ghost
-    if (this.preview) {
-      const [x, y] = pos(this.preview.cell);
-      c.save();
-      c.globalAlpha = 0.55 + Math.sin(t * 6) * 0.15;
-      if (PARTS[this.preview.part].kind !== 'instant') drawPart(c, this.preview.part, x + cs / 2, y + cs / 2, cs * 0.82);
-      c.restore();
-      c.strokeStyle = this.preview.valid ? '#ffffff' : '#ff5a5a';
+    // chosen target / inspected cell / tutorial pointer
+    if (this.target >= 0) {
+      const [x, y] = pos(this.target);
+      c.strokeStyle = '#ffffff';
       c.lineWidth = 2.5;
-      c.beginPath(); c.roundRect(x + 2, y + 2, cs - 4, cs - 4, 8); c.stroke();
+      c.beginPath(); c.roundRect(x + 1, y + 1, cs - 2, cs - 2, 8); c.stroke();
     }
-
-    // inspect / tutorial highlight
     if (this.inspect >= 0) {
       const [x, y] = pos(this.inspect);
       c.strokeStyle = '#ffe27a';
@@ -575,12 +589,27 @@ export class BoardView {
       c.beginPath(); c.roundRect(x - 2 * p, y - 2 * p, cs + 4 * p, cs + 4 * p, 10); c.stroke();
     }
 
-    // fog on top of the world
+    // brief area flashes (blasts, beams)
+    this.flashes = this.flashes.filter((f) => {
+      const k = (t - f.t0) / f.dur;
+      if (k >= 1) return false;
+      for (const i of f.cells) {
+        const [x, y] = pos(i);
+        c.fillStyle = hexA(f.color, (1 - k) * 0.7);
+        c.fillRect(x, y, cs, cs);
+      }
+      return true;
+    });
+
+    // the dark on top of the world
     c.setTransform(1, 0, 0, 1, sx * this.dpr, sy * this.dpr);
     c.drawImage(this.fogLayer, 0, 0);
     c.setTransform(this.dpr, 0, 0, this.dpr, sx * this.dpr, sy * this.dpr);
+    if (cave.light <= 0) {
+      c.fillStyle = 'rgba(10,0,20,0.35)';
+      c.fillRect(0, 0, this.cssW, this.cssH);
+    }
 
-    // fx above fog
     this.drawFx(c);
   }
 

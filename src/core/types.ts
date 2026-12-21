@@ -198,7 +198,7 @@ export interface RunState {
   stats: RunStats;
   lore: string[];
   loreSeen: string[];
-  /** creature ids photographed this run (field guide) */
+  /** creature ids documented this run: photographed or defeated (field guide) */
   photos: string[];
   poolCards: string[];
   poolApps: string[];

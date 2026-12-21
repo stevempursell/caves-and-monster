@@ -13,8 +13,8 @@ export interface Screen {
   resume?(): void;
 }
 
-const PROFILE_KEY = 'subterranet.profile.v1';
-const RUN_KEY = 'subterranet.run.v1';
+const PROFILE_KEY = 'mohole.profile.v2';
+const RUN_KEY = 'mohole.run.v2';
 
 export class App {
   profile: Profile = defaultProfile();
@@ -78,7 +78,7 @@ export class App {
     this.setTheme(stratumIndex(run), run.stratum === CORE);
     switch (run.phase) {
       case 'route': return this.go('route');
-      case 'job': return this.go('job');
+      case 'cave': return this.go('cave');
       case 'reward': return this.go('reward');
       case 'shop': return this.go('shop');
       case 'event': return this.go('event');

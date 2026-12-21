@@ -16,16 +16,16 @@ export interface ExplorerDef {
 export const EXPLORERS: ExplorerDef[] = [
   {
     id: 'surveyor', name: 'Dana Okafor', title: 'The Surveyor',
-    knack: 'Sure-Footed: the first cell of moss you cross each turn costs no extra Step. Starts with 25 Quartz.',
+    knack: 'Sure-Footed: Static Moss never slows you. Starts with 24 HP and 25 Quartz.',
     bio: 'Geologist on the reopened Mohole rig. Was on the drill floor when the floor stopped being there.',
     kit: ['pickaxe', 'pickaxe', 'pickaxe', 'sling', 'sling', 'brace', 'brace', 'brace', 'flare', 'zap'],
     hp: 24, quartz: 25, unlock: 'Available from the start.', color: '#ffc35a',
   },
   {
     id: 'forager', name: 'Sporewright Ulm', title: 'The Forager',
-    knack: 'Green Thumb: Poison you inflict never fades.',
+    knack: 'Green Thumb: Poison you inflict fades half as fast.',
     bio: 'Votes in the Commons. Has been outvoted by a mushroom. Left to see if the surface is real.',
-    kit: ['pickaxe', 'pickaxe', 'sporebomb', 'sporebomb', 'mycelium', 'brace', 'brace', 'brace', 'ration', 'flare'],
+    kit: ['pickaxe', 'pickaxe', 'sling', 'sporebomb', 'mycelium', 'brace', 'brace', 'brace', 'ration', 'flare'],
     hp: 22, quartz: 15, unlock: 'Get past the Bloom (Stratum II).', color: '#b6ff5c',
   },
   {
@@ -39,8 +39,8 @@ export const EXPLORERS: ExplorerDef[] = [
     id: 'cantor', name: 'Cantor Vey', title: 'The Cantor',
     knack: 'Perfect Pitch: always counts +1 Bar, even with no signal.',
     bio: 'Sang the Hum for forty years. Wants a word with whoever is on the other end.',
-    kit: ['zap', 'zap', 'zap', 'firewall', 'firewall', 'tuningfork', 'hotspot', 'pickaxe', 'brace', 'ping'],
-    hp: 20, quartz: 15, unlock: 'Reach the surface once.', color: '#c88aff',
+    kit: ['zap', 'zap', 'zap', 'firewall', 'firewall', 'tuningfork', 'hotspot', 'pickaxe', 'pickaxe', 'brace'],
+    hp: 22, quartz: 15, unlock: 'Reach the surface once.', color: '#c88aff',
   },
 ];
 

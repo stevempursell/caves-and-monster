@@ -1,29 +1,29 @@
 import type { App, Screen } from '../app';
-import { TECHS } from '../../core/content/technicians';
-import { ALL_LORE, LORE } from '../../core/content/lore';
+import { EXPLORERS } from '../../core/content/explorers';
+import { ALL_LORE } from '../../core/content/lore';
 import { STRATA } from '../../core/content/strata';
-import { PARTS } from '../../core/content/parts';
-import { FIRMWARE } from '../../core/content/firmware';
-import { SUBS } from '../../core/content/subscribers';
+import { CARDS, CARD_LIST } from '../../core/content/cards';
+import { APP_LIST } from '../../core/content/apps';
+import { CREATURE_LIST } from '../../core/content/creatures';
 import { PATCHES } from '../../core/run';
 import { todayKey } from '../../core/meta';
-import { fmtData } from '../../core/format';
 import { hashString } from '../../core/rng';
 import { audio } from '../../audio/audio';
 import { EDITION, hasFullGame } from '../../platform/store';
 import { h, btn, confirmModal, modal, sleep, bindTap } from '../dom';
-import { partInfo, fwInfo, subInfo, howToModal } from '../common';
+import { cardInfo, appInfo, mobInfo, howToModal, TITLE } from '../common';
 import { iconURL } from '../../render/icons';
 
 const VERSION = '1.0.0';
 
-/** Animated title backdrop: drifting motes and slow Wi-Fi pulses in the dark. */
+/** Animated title backdrop: looking down a lit shaft through the strata, dust rising past the lamp. */
 function backdrop(): { el: HTMLCanvasElement; stop: () => void } {
   const cv = document.createElement('canvas');
   cv.className = 'backdrop';
   const c = cv.getContext('2d')!;
   let raf = 0;
-  const motes = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 2 + 0.5, v: Math.random() * 0.02 + 0.005 }));
+  const motes = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 2 + 0.5, v: Math.random() * 0.03 + 0.008 }));
+  const bands = STRATA.map((st) => st.pal.accent);
   const t0 = performance.now();
   const loop = () => {
     const dpr = Math.min(2, devicePixelRatio || 1);
@@ -32,19 +32,36 @@ function backdrop(): { el: HTMLCanvasElement; stop: () => void } {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, hh);
     const t = (performance.now() - t0) / 1000;
-    // pulses from below
-    for (let k = 0; k < 4; k++) {
-      const p = ((t * 0.18 + k / 4) % 1);
-      c.strokeStyle = `rgba(61,245,255,${(1 - p) * 0.22})`;
-      c.lineWidth = 2;
+    const cx = w / 2, cy = hh * 0.52;
+    // concentric shaft walls sliding slowly outward: the feeling of sinking
+    const N = 9;
+    for (let k = N - 1; k >= 0; k--) {
+      const p = ((k + (t * 0.12) % 1) / N);
+      const r = Math.pow(p, 1.9) * Math.max(w, hh) * 0.95 + 6;
+      const col = bands[(k + Math.floor(t * 0.12)) % bands.length];
+      c.globalAlpha = 0.05 + p * 0.16;
+      c.strokeStyle = col;
+      c.lineWidth = 1 + p * 5;
       c.beginPath();
-      c.arc(w / 2, hh * 1.05, p * hh * 0.95, Math.PI * 1.1, Math.PI * 1.9);
+      for (let i = 0; i <= 40; i++) {
+        const a = (i / 40) * Math.PI * 2;
+        const wob = 1 + 0.07 * Math.sin(a * 5 + k * 1.7) + 0.05 * Math.sin(a * 9 - k);
+        const x = cx + Math.cos(a) * r * wob, y = cy + Math.sin(a) * r * wob * 0.78;
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.closePath();
       c.stroke();
     }
+    c.globalAlpha = 1;
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, hh * 0.3);
+    g.addColorStop(0, `rgba(255,195,90,${0.16 + 0.04 * Math.sin(t * 1.3)})`);
+    g.addColorStop(1, 'rgba(255,195,90,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, hh);
     for (const m of motes) {
       m.y -= m.v / 60;
       if (m.y < -0.05) { m.y = 1.05; m.x = Math.random(); }
-      c.fillStyle = `rgba(255,195,90,${0.25 + 0.25 * Math.sin(t * 2 + m.x * 10)})`;
+      c.fillStyle = `rgba(255,220,160,${0.2 + 0.25 * Math.sin(t * 2 + m.x * 10)})`;
       c.fillRect(m.x * w, m.y * hh, m.s, m.s);
     }
     raf = requestAnimationFrame(loop);
@@ -67,9 +84,8 @@ export class TitleScreen implements Screen {
     const daily = todayKey();
     root.append(this.bd.el, h('div', { class: 'page title' },
       h('div', { class: 'logo' },
-        h('div', { class: 'logo-bars' }, [1, 2, 3, 4, 5].map((i) => h('i', { style: `--i:${i}` }))),
-        h('h1', null, 'SUBTERRA', h('span', null, 'NET')),
-        h('p', null, 'Wi-Fi at the center of the Earth'),
+        h('h1', null, TITLE.slice(0, 2), h('span', null, TITLE.slice(2))),
+        h('p', null, 'Something down there is expecting you'),
       ),
       h('div', { class: 'menu' },
         run ? btn(h('span', null, 'Continue', h('small', null, `${run.daily ? 'Daily · ' : ''}${STRATA[Math.min(run.stratum, 4)].name}`)), () => app.goRun(), 'primary wide') : null,
@@ -77,10 +93,10 @@ export class TitleScreen implements Screen {
           if (run) confirmModal('Abandon current run?', 'Starting a new descent ends your saved run.', 'Abandon', () => { app.abandonRun(); app.go('setup'); }, true);
           else app.go(p.introSeen ? 'setup' : 'intro');
         }, run ? 'wide' : 'primary wide'),
-        btn(h('span', null, 'Daily Descent', h('small', null, p.dailyBest[daily] ? `Today’s best ${fmtData(p.dailyBest[daily])}` : 'Same seed for everyone today')), () => {
+        btn(h('span', null, 'Daily Descent', h('small', null, p.dailyBest[daily] ? `Today’s best ${p.dailyBest[daily]}` : 'Same caves for everyone today')), () => {
           const start = () => {
-            const techs = TECHS.map((t) => t.id);
-            app.startRun({ tech: techs[hashString(daily) % techs.length], daily, patch: 1 });
+            const ids = EXPLORERS.map((t) => t.id);
+            app.startRun({ explorer: ids[hashString(daily) % ids.length], daily, patch: 1 });
           };
           if (run) confirmModal('Abandon current run?', 'Starting the Daily ends your saved run.', 'Abandon', () => { app.abandonRun(); start(); }, true);
           else start();
@@ -90,7 +106,7 @@ export class TitleScreen implements Screen {
           btn('Settings', () => app.go('settings'), 'ghost'),
         ),
       ),
-      h('div', { class: 'foot' }, `v${VERSION}${EDITION === 'freemium' && !p.full ? ' · Free edition' : ''} · ${p.wins} reboot${p.wins === 1 ? '' : 's'} · ${p.lore.length}/${ALL_LORE.length} packets`),
+      h('div', { class: 'foot' }, `v${VERSION}${EDITION === 'freemium' && !p.full ? ' · Free edition' : ''} · surfaced ${p.wins}× · ${p.lore.length}/${ALL_LORE.length} packets`),
     ));
     root.addEventListener('pointerdown', () => audio.unlock(), { once: true });
   }
@@ -104,21 +120,21 @@ export class IntroScreen implements Screen {
     const app = this.app;
     app.menuTheme();
     const lines: [string, string][] = [
-      ['sys', 'FRIDAY 4:58 PM · last install of the week'],
-      ['sys', 'The ground under the Henderson driveway opens.'],
+      ['sys', 'MOHOLE RIG · NORTH ATLANTIC · 03:12'],
+      ['sys', 'Drill depth 2,140 m. The rig floor is no longer there.'],
       ['sys', '…'],
-      ['sys', 'You wake up very, very far down.'],
-      ['sys', '📶 1 network found: MOHO_PUBLIC — 5 bars'],
-      ['them', 'u/tinroof_tilly: is that… a TECHNICIAN?? with a LANYARD???'],
-      ['them', 'Scrap Guild: Technician. The Signal is failing. District after district is going dark.'],
-      ['them', 'Scrap Guild: We call it the Great Buffering. Nobody down here knows how to fix a network. We’ve never had to.'],
-      ['them', 'Scrap Guild: The Signal comes from the Core. If you want to go home, you’ll have to go down first.'],
-      ['me', 'Have you tried turning it off and on again?'],
-      ['them', 'Scrap Guild: …turning WHAT off?'],
+      ['sys', 'You land in a cavern that is on no survey. Lamp: intact. Phone: intact.'],
+      ['sys', '1 network found: MOHO_Guest'],
+      ['them', 'hello. you fell a long way. are you broken'],
+      ['me', 'Who is this?'],
+      ['them', 'burrow cooperative, lost and found. everything that falls down here comes to us. you are the first thing that answered'],
+      ['them', 'the way up has been shut for ten thousand years. the only way out is down. past the wardens, to the Root'],
+      ['me', 'How is there Wi-Fi down here?'],
+      ['them', 'how is there Wi-Fi up THERE. we got it from you'],
     ];
     const feed = h('div', { class: 'chat' });
     const skip = btn('Skip', () => done(), 'ghost small skip');
-    const page = h('div', { class: 'page intro' }, h('div', { class: 'phone' }, h('div', { class: 'phone-top' }, h('span', null, 'MOHO_PUBLIC'), h('span', { class: 'sig' }, '▂▃▅▆█')), feed), skip);
+    const page = h('div', { class: 'page intro' }, h('div', { class: 'phone' }, h('div', { class: 'phone-top' }, h('span', null, 'MOHO_Guest'), h('span', { class: 'sig' }, '▂▃▅▆█')), feed), skip);
     root.appendChild(page);
     let finished = false;
     const done = () => {
@@ -139,7 +155,7 @@ export class IntroScreen implements Screen {
         await sleep(who === 'sys' ? 900 : 1400);
       }
       if (finished) return;
-      feed.appendChild(btn('Pick up your toolbox', () => done(), 'primary wide'));
+      feed.appendChild(btn('Pick up your lamp', () => done(), 'primary wide'));
       feed.scrollTop = feed.scrollHeight;
     })();
   }
@@ -147,7 +163,7 @@ export class IntroScreen implements Screen {
 
 export class SetupScreen implements Screen {
   app: App;
-  tech = 'intern';
+  pick = 'surveyor';
   patch = 0;
   constructor(app: App) { this.app = app; }
   mount(root: HTMLElement) {
@@ -161,26 +177,26 @@ export class SetupScreen implements Screen {
     const render = () => {
       page.innerHTML = '';
       const list = h('div', { class: 'techs' });
-      for (const t of TECHS) {
-        const unlocked = p.unlockedTechs.includes(t.id) && (full || t.id === 'intern');
-        const el = h('div', { class: `tech ${this.tech === t.id ? 'sel' : ''} ${unlocked ? '' : 'locked'}`, style: `--c:${t.color}` },
+      for (const t of EXPLORERS) {
+        const unlocked = p.explorers.includes(t.id) && (full || t.id === 'surveyor');
+        const el = h('div', { class: `tech ${this.pick === t.id ? 'sel' : ''} ${unlocked ? '' : 'locked'}`, style: `--c:${t.color}`, 'data-explorer': t.id },
           h('div', { class: 'tech-badge' }, t.title.replace('The ', '')[0]),
           h('div', null,
-            h('b', null, unlocked ? t.name : '???'), h('small', null, t.title),
-            h('p', null, unlocked ? t.passive : (full ? `Locked — ${t.unlock}` : 'Full Connection required')),
-            unlocked ? h('div', { class: 'kit-preview' }, [...new Set(t.kit)].map((k) => h('img', { src: iconURL('part', k, 48), alt: PARTS[k].name, title: PARTS[k].name }))) : null,
+            h('b', null, unlocked ? t.name : '???'), h('small', null, `${t.title} · ${t.hp} HP`),
+            h('p', null, unlocked ? t.knack : (full ? `Locked: ${t.unlock}` : 'Full game required')),
+            unlocked ? h('div', { class: 'kit-preview' }, [...new Set(t.kit)].map((k) => h('img', { src: iconURL('card', k, 48), alt: CARDS[k].name, title: CARDS[k].name }))) : null,
           ),
         );
-        if (unlocked) bindTap(el, () => { this.tech = t.id; render(); });
+        if (unlocked) bindTap(el, () => { this.pick = t.id; render(); });
         list.appendChild(el);
       }
-      const tech = TECHS.find((t) => t.id === this.tech)!;
+      const ex = EXPLORERS.find((t) => t.id === this.pick)!;
       page.append(
         h('div', { class: 'hud' }, btn('‹ Back', () => app.go('title'), 'ghost small')),
-        h('h2', null, 'Choose your technician'),
+        h('h2', null, 'Who is going down?'),
         list,
         p.maxPatch > 0 ? h('div', { class: 'patch' },
-          h('small', null, 'Firmware version (difficulty)'),
+          h('small', null, 'Pressure (difficulty)'),
           h('div', { class: 'patch-row' },
             btn('−', () => { this.patch = Math.max(0, this.patch - 1); render(); }, 'small', this.patch === 0),
             h('b', null, PATCHES[this.patch].name),
@@ -188,8 +204,8 @@ export class SetupScreen implements Screen {
           ),
           h('p', { class: 'muted' }, this.patch === 0 ? PATCHES[0].text : PATCHES.slice(1, this.patch + 1).map((x) => x.text).join(' ')),
         ) : '',
-        h('p', { class: 'muted bio' }, tech.bio),
-        btn('Descend', () => app.startRun({ tech: this.tech, patch: this.patch }), 'primary wide big'),
+        h('p', { class: 'muted bio' }, ex.bio),
+        btn('Descend', () => app.startRun({ explorer: this.pick, patch: this.patch }), 'primary wide big'),
       );
     };
     render();
@@ -208,24 +224,24 @@ export class SettingsScreen implements Screen {
       input.addEventListener('change', () => { app.saveProfile(); audio.unlock(); audio.sfx('pay', 3); });
       return h('label', { class: 'setting' }, h('span', null, label), input);
     };
-    const toggle = (label: string, key: 'haptics' | 'reduceMotion' | 'fastPing', hint: string) => {
+    const toggle = (label: string, key: 'haptics' | 'reduceMotion' | 'fast', hint: string) => {
       const el = h('div', { class: `setting toggle ${s[key] ? 'on' : ''}` }, h('span', null, label, h('small', null, hint)), h('i'));
       bindTap(el, () => { s[key] = !s[key]; el.classList.toggle('on', s[key]); app.applySettings(); app.saveProfile(); });
       return el;
     };
     root.appendChild(h('div', { class: 'page settings' },
-      h('div', { class: 'hud' }, btn('‹ Back', () => (app.run && app.run.phase === 'job' ? app.goRun() : app.go('title')), 'ghost small')),
+      h('div', { class: 'hud' }, btn('‹ Back', () => (app.run && app.run.phase !== 'over' ? app.goRun() : app.go('title')), 'ghost small')),
       h('h2', null, 'Settings'),
       slider('Music', 'music'),
       slider('Sound effects', 'sfx'),
       toggle('Haptics', 'haptics', 'Vibration feedback'),
       toggle('Reduce motion', 'reduceMotion', 'Less shake and fewer particles'),
-      toggle('Fast pings', 'fastPing', 'Speed up payout animations'),
+      toggle('Fast turns', 'fast', 'Speed up creature and card animations'),
       btn('How to Play', () => howToModal(), 'wide'),
       btn('Replay intro', () => app.go('intro'), 'wide ghost'),
       btn('Reset all progress', () => confirmModal('Reset everything?', 'This erases unlocks, lore, records and any saved run. It cannot be undone.', 'Erase', async () => { await app.resetProgress(); app.go('title'); }, true), 'wide danger'),
       h('div', { class: 'credits' },
-        h('b', null, 'SUBTERRANET'),
+        h('b', null, TITLE),
         h('p', null, 'Design, code, art and audio generated procedurally for this build. Fonts: Bungee, Rubik, Space Mono (SIL Open Font License).'),
         h('p', null, `v${VERSION}`),
       ),
@@ -235,7 +251,7 @@ export class SettingsScreen implements Screen {
 
 export class ArchiveScreen implements Screen {
   app: App;
-  tab: 'lore' | 'parts' | 'firmware' | 'locals' | 'records' = 'lore';
+  tab: 'packets' | 'creatures' | 'cards' | 'apps' | 'records' = 'packets';
   constructor(app: App) { this.app = app; }
   mount(root: HTMLElement) {
     const app = this.app;
@@ -244,40 +260,41 @@ export class ArchiveScreen implements Screen {
     root.appendChild(page);
     const render = () => {
       page.innerHTML = '';
-      const tabs = h('div', { class: 'tabs' }, (['lore', 'parts', 'firmware', 'locals', 'records'] as const).map((t) => btn(t[0].toUpperCase() + t.slice(1), () => { this.tab = t; render(); }, this.tab === t ? 'tab on' : 'tab')));
+      const tabs = h('div', { class: 'tabs' }, (['packets', 'creatures', 'cards', 'apps', 'records'] as const).map((t) => btn(t[0].toUpperCase() + t.slice(1), () => { this.tab = t; render(); }, this.tab === t ? 'tab on' : 'tab')));
       const body = h('div', { class: 'archive-body' });
-      if (this.tab === 'lore') {
+      if (this.tab === 'packets') {
+        body.appendChild(h('p', { class: 'muted' }, `Data packets lie about in the caves. Together they say who lives down here, and why your phone works. ${p.lore.length}/${ALL_LORE.length} recovered.`));
         for (let s = 0; s < STRATA.length; s++) {
           const entries = ALL_LORE.filter((l) => l.stratum === s);
           body.appendChild(h('h4', null, STRATA[s].name, h('small', null, ` ${entries.filter((l) => p.lore.includes(l.id)).length}/${entries.length}`)));
           for (const l of entries) {
             const have = p.lore.includes(l.id);
-            const el = h('div', { class: `lore-item ${have ? '' : 'locked'} k-${l.kind}` }, h('small', null, have ? `${l.kind} · ${l.from}` : 'encrypted'), h('b', null, have ? l.title : '▒▒▒▒▒▒ ▒▒▒▒'));
+            const el = h('div', { class: `lore-item ${have ? '' : 'locked'} k-${l.kind}` }, h('small', null, have ? `${l.kind} · ${l.from}` : 'not recovered'), h('b', null, have ? l.title : '▒▒▒▒▒▒ ▒▒▒▒'));
             if (have) bindTap(el, () => { const m = modal(h('div', { class: 'lore-read' }, h('small', null, l.from), h('h3', null, l.title), h('pre', null, l.body), btn('Close', () => m.close(), 'ghost wide'))); });
             body.appendChild(el);
           }
         }
-        body.prepend(h('p', { class: 'muted' }, `Find data caches in the dark to recover packets. ${p.lore.length}/${ALL_LORE.length} recovered. Story packets: ${LORE.length}.`));
-      } else if (this.tab === 'parts') {
-        for (const id of Object.keys(PARTS)) {
-          const locked = PARTS[id].locked && !p.unlockedParts.includes(id);
-          body.appendChild(locked ? h('div', { class: 'info-block locked' }, h('b', null, '??? (locked part)')) : partInfo(id));
+      } else if (this.tab === 'creatures') {
+        body.appendChild(h('p', { class: 'muted' }, `Defeat or photograph a creature to file it. ${p.guide.length}/${CREATURE_LIST.length} documented.`));
+        for (const d of CREATURE_LIST) body.appendChild(p.guide.includes(d.id) ? mobInfo(d.id, true) : h('div', { class: 'info-block locked' }, h('b', null, d.boss ? '??? (a warden)' : '??? (undocumented)')));
+      } else if (this.tab === 'cards') {
+        for (const d of CARD_LIST) {
+          const locked = d.locked && !p.cards.includes(d.id);
+          body.appendChild(locked ? h('div', { class: 'info-block locked' }, h('b', null, '??? (locked card)')) : cardInfo(d.id));
         }
-      } else if (this.tab === 'firmware') {
-        for (const id of Object.keys(FIRMWARE)) {
-          const locked = FIRMWARE[id].locked && !p.unlockedFirmware.includes(id);
-          body.appendChild(locked ? h('div', { class: 'info-block locked' }, h('b', null, '??? (locked firmware)')) : fwInfo(id));
+      } else if (this.tab === 'apps') {
+        for (const d of APP_LIST) {
+          const locked = d.locked && !p.apps.includes(d.id);
+          body.appendChild(locked ? h('div', { class: 'info-block locked' }, h('b', null, '??? (locked app)')) : appInfo(d.id));
         }
-      } else if (this.tab === 'locals') {
-        for (const id of Object.keys(SUBS)) body.appendChild(subInfo(id));
       } else {
         const rec = (k: string, v: string | number) => h('div', null, h('small', null, k), h('b', null, v));
         body.appendChild(h('div', { class: 'stats' },
-          rec('Runs', p.runs), rec('Reboots (wins)', p.wins), rec('Deepest', p.deepest >= 5 ? 'The Core ✓' : STRATA[Math.min(p.deepest, 4)].name),
-          rec('Best ping', fmtData(p.bestPing)), rec('Best run', fmtData(p.bestRunData)), rec('Highest patch', PATCHES[p.maxPatch].name),
+          rec('Descents', p.runs), rec('Surfaced', p.wins), rec('Deepest', p.deepest >= 5 ? 'The Core ✓' : STRATA[Math.min(p.deepest, 4)].name),
+          rec('Best score', p.bestScore), rec('Packets', `${p.lore.length}/${ALL_LORE.length}`), rec('Highest', PATCHES[p.maxPatch].name),
         ));
-        body.appendChild(h('h4', null, 'Technician wins'));
-        for (const t of TECHS) body.appendChild(h('div', { class: 'line' }, h('span', null, `${t.name} — ${t.title}`), h('b', null, p.techWins[t.id] ?? 0)));
+        body.appendChild(h('h4', null, 'Times surfaced'));
+        for (const t of EXPLORERS) body.appendChild(h('div', { class: 'line' }, h('span', null, `${t.name}, ${t.title}`), h('b', null, p.explorerWins[t.id] ?? 0)));
       }
       page.append(h('div', { class: 'hud' }, btn('‹ Back', () => app.go('title'), 'ghost small')), h('h2', null, 'The Archive'), tabs, body);
     };
