@@ -1,15 +1,18 @@
 import { Rng } from './rng';
-import type { Cell, Sub } from './types';
+import type { Cell, Relay } from './types';
 import { STRATA } from './content/strata';
-import { SUBS, SUB_IDS } from './content/subscribers';
+import { CREATURES, SPAWNABLE } from './content/creatures';
 
-export interface BoardGen {
+export interface CaveGen {
   w: number;
   h: number;
   cells: Cell[];
-  uplink: number;
-  subs: Sub[];
+  start: number;
+  /** -1 in warden caves: the way down opens when the warden falls */
+  exit: number;
+  relays: Relay[];
   dead: number[];
+  mobs: { id: string; cell: number }[];
 }
 
 export interface GenOpts {
@@ -17,14 +20,16 @@ export interface GenOpts {
   seed: number;
   quirk?: string;
   boss?: string;
-  jobIndex: number;
+  /** extra creatures (difficulty patch) */
+  extraMobs?: number;
   tutorial?: boolean;
 }
 
 export const W = 7;
 export const H = 9;
+const O4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-export function generateBoard(o: GenOpts): BoardGen {
+export function generateCave(o: GenOpts): CaveGen {
   const rng = new Rng(o.seed);
   const st = STRATA[o.stratum];
   const w = W, h = H, n = w * h;
@@ -53,18 +58,18 @@ export function generateBoard(o: GenOpts): BoardGen {
       }
     rock = nr;
   }
-  // uplink
-  const ux = o.boss === 'root' ? 3 : o.tutorial ? 3 : rng.int(1, w - 2);
-  const uy = o.boss === 'root' ? 4 : h - 2;
-  const uplink = idx(ux, uy);
+  // where you climb in: near the bottom
+  const ux = o.boss || o.tutorial ? 3 : rng.int(1, w - 2);
+  const uy = h - 2;
+  const start = idx(ux, uy);
   for (let dy = -1; dy <= 1; dy++)
     for (let dx = -1; dx <= 1; dx++) if (inb(ux + dx, uy + dy)) rock[idx(ux + dx, uy + dy)] = false;
 
-  // connectivity (4-neighbour) from uplink; join or fill isolated pockets
+  // connectivity (4-neighbour) from start; join or fill isolated pockets
   const reach = (): Uint8Array => {
     const r = new Uint8Array(n);
-    const q = [uplink];
-    r[uplink] = 1;
+    const q = [start];
+    r[start] = 1;
     while (q.length) {
       const u = q.pop()!;
       const x = u % w, y = (u / w) | 0;
@@ -126,103 +131,130 @@ export function generateBoard(o: GenOpts): BoardGen {
     rock[rng.pick(cands)] = false;
   }
 
-  const cells: Cell[] = rock.map((r) => ({ t: r ? 'rock' : 'floor', ex: false }));
-  const dist = (a: number, b: number) => Math.max(Math.abs((a % w) - (b % w)), Math.abs(((a / w) | 0) - ((b / w) | 0)));
-  const used = new Set<number>([uplink]);
-  const floorCells = () => cells.map((c, i) => i).filter((i) => cells[i].t === 'floor' && !used.has(i));
 
-  // crystals
-  const crystalRate = st.hazard === 'dead' ? 0.4 : st.hazard === 'mix' ? 0.18 : 0.05;
+  const cells: Cell[] = rock.map((r) => ({ t: r ? 'rock' : 'floor', seen: false }));
+  const used = new Set<number>([start]);
+  const open = (i: number) => cells[i].t !== 'rock' && cells[i].t !== 'crystal';
+  // walking distance from the entrance
+  const dist = new Array<number>(n).fill(-1);
+  {
+    const q = [start];
+    dist[start] = 0;
+    for (let qi = 0; qi < q.length; qi++) {
+      const u = q[qi];
+      for (const [dx, dy] of O4) {
+        const nx = (u % w) + dx, ny = ((u / w) | 0) + dy;
+        if (!inb(nx, ny)) continue;
+        const v = idx(nx, ny);
+        if (dist[v] < 0 && open(v)) { dist[v] = dist[u] + 1; q.push(v); }
+      }
+    }
+  }
+  const free = (minD = 0) => cells.map((_, i) => i).filter((i) => cells[i].t === 'floor' && !used.has(i) && !cells[i].poi && dist[i] >= minD);
+  const touchesFloor = (i: number) => O4.filter(([dx, dy]) => inb((i % w) + dx, ((i / w) | 0) + dy) && dist[idx((i % w) + dx, ((i / w) | 0) + dy)] >= 0);
+  const edgeDist = (i: number) => Math.min(...touchesFloor(i).map(([dx, dy]) => dist[idx((i % w) + dx, ((i / w) | 0) + dy)]));
+  const man = (a: number, b: number) => Math.abs((a % w) - (b % w)) + Math.abs(((a / w) | 0) - ((b / w) | 0));
+
+  // the way down: as far from the entrance as the cave allows, preferring the top
+  let exit = -1;
+  if (!o.boss) {
+    let best = -1;
+    for (let i = 0; i < n; i++) {
+      if (dist[i] < 0 || i === start) continue;
+      const score = dist[i] + (((i / w) | 0) <= 2 ? 3 : 0);
+      if (score > best) { best = score; exit = i; }
+    }
+    used.add(exit);
+  }
+
+  // crystals in the walls
+  const crystalRate = st.hazard === 'dead' ? 0.4 : st.hazard === 'mix' ? 0.2 : 0.06;
   for (let i = 0; i < n; i++) {
-    if (cells[i].t !== 'rock') continue;
-    const x = i % w, y = (i / w) | 0;
-    const touches = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inb(x + dx, y + dy) && !rock[idx(x + dx, y + dy)]);
-    if (touches && rng.chance(crystalRate)) cells[i].t = 'crystal';
+    if (cells[i].t === 'rock' && touchesFloor(i).length && rng.chance(crystalRate)) cells[i].t = 'crystal';
   }
 
-  // subscribers
-  const subs: Sub[] = [];
-  let count = st.subs + (o.quirk === 'packed' ? 3 : 0) + (o.boss ? 1 : 0);
-  if (o.tutorial) count = 6;
-  const weights = (id: string) => {
-    let wt = SUBS[id].w[o.stratum];
-    if (o.quirk === 'vip' && (id === 'streamer' || id === 'server' || id === 'cafe')) wt *= 3;
-    if (o.tutorial && id !== 'burrow' && id !== 'farm' && id !== 'cafe') wt = 0;
-    return wt;
+  // relays stand in wall niches so they never block a passage
+  const relays: Relay[] = [];
+  const niches = () => cells.map((_, i) => i).filter((i) => cells[i].t === 'rock' && !cells[i].poi && touchesFloor(i).length > 0 && !relays.some((r) => man(r.cell, i) < 3));
+  const addRelay = (pick: (c: number[]) => number | undefined, on: boolean) => {
+    const c = pick(niches());
+    if (c === undefined) return;
+    cells[c].t = 'floor';
+    relays.push({ cell: c, on });
   };
-  const placeSub = (id: string, minD: number, maxD: number) => {
-    const opts = floorCells().filter((i) => {
-      const d = dist(i, uplink);
-      if (d < minD || d > maxD) return false;
-      return !subs.some((s) => dist(s.cell, i) <= 1) || rng.chance(0.15);
-    });
-    if (!opts.length) return false;
-    const c = rng.pick(opts);
-    used.add(c);
-    subs.push({ id, cell: c, streak: 0, paid: 0 });
-    return true;
-  };
-  // two easy customers near the uplink so every district starts with a decision, not a wall
-  placeSub('burrow', 2, 3);
-  placeSub(rng.chance(0.5) ? 'farm' : 'burrow', 2, 4);
-  let guard = 0;
-  while (subs.length < count && guard++ < 60) {
-    const id = rng.weighted(SUB_IDS, weights);
-    placeSub(id, 2, 99);
-  }
+  const allOn = o.quirk === 'wired';
+  const noneOn = o.quirk === 'unlit' || o.tutorial || o.boss === 'root';
+  // one close to where you come in…
+  addRelay((c) => rng.pick(c.filter((i) => edgeDist(i) >= 1 && edgeDist(i) <= 3)) ?? c[0], !noneOn);
+  // …the rest deeper in
+  const relayN = o.boss === 'root' ? 3 : o.tutorial ? 1 : 2 + (rng.chance(0.35) ? 1 : 0);
+  for (let k = 1; k < relayN; k++) addRelay((c) => { const far = c.filter((i) => edgeDist(i) >= 4); return far.length ? rng.pick(far) : c.length ? rng.pick(c) : undefined; }, allOn);
 
-  // items
-  const caches = (o.quirk === 'archive' ? 3 : 1) + (o.boss ? 1 : 0);
-  for (let k = 0; k < caches; k++) {
-    const opts = floorCells().filter((i) => dist(i, uplink) >= 4);
-    if (!opts.length) break;
-    const c = rng.pick(opts);
-    cells[c].item = 'cache';
-    used.add(c);
-  }
-  const geodes = o.quirk === 'geodes' ? 5 : rng.int(1, 2);
-  const rockEdge = cells.map((c, i) => i).filter((i) => cells[i].t === 'rock' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-    const x = (i % w) + dx, y = ((i / w) | 0) + dy;
-    return inb(x, y) && cells[idx(x, y)].t === 'floor';
-  }));
-  rng.shuffle(rockEdge);
-  for (let k = 0; k < geodes && k < rockEdge.length; k++) cells[rockEdge[k]].item = 'geode';
-  if (st.hazard === 'junk') {
-    for (let k = geodes; k < geodes + 2 && k < rockEdge.length; k++) cells[rockEdge[k]].item = 'junk';
-  }
+  // things worth the detour
+  const put = (poi: NonNullable<Cell['poi']>, minD: number) => {
+    const opts = free(minD);
+    if (!opts.length) return;
+    cells[rng.pick(opts)].poi = poi;
+  };
+  const caches = o.tutorial ? 1 : 2 + (o.quirk === 'packed' ? 1 : 0) - (o.quirk === 'quiet' ? 1 : 0) + (o.boss ? -1 : 0);
+  for (let k = 0; k < caches; k++) put('cache', 3);
+  const packets = (o.quirk === 'archive' ? 2 : 0) + (o.tutorial || rng.chance(0.6) ? 1 : 0);
+  for (let k = 0; k < packets; k++) put('packet', 4);
+  if (!o.boss && !o.tutorial && rng.chance(0.18)) put('spring', 4);
+  if (!o.boss && !o.tutorial && (o.quirk === 'locals' || rng.chance(0.3))) put('local', 3);
+  const geodes = o.quirk === 'geodes' ? 5 : o.tutorial ? 1 : rng.int(1, 2);
+  const walls = rng.shuffle(cells.map((_, i) => i).filter((i) => cells[i].t === 'rock' && touchesFloor(i).length > 0));
+  for (let k = 0; k < geodes && k < walls.length; k++) cells[walls[k]].poi = 'geode';
 
   // hazards
   const dead: number[] = [];
-  const quiet = o.quirk === 'quiet' || o.tutorial;
-  if (!quiet) {
+  if (!o.tutorial) {
     const hz = st.hazard;
-    const far = (d: number) => floorCells().filter((i) => dist(i, uplink) >= d && !cells[i].item);
-    const mossN = o.boss === 'bloom' ? 7 : hz === 'moss' ? 2 : hz === 'mix' ? 2 : 0;
+    const mossN = o.boss === 'bloom' ? 8 : hz === 'moss' ? 5 : hz === 'mix' ? 2 : 0;
     for (let k = 0; k < mossN; k++) {
-      const opts = far(o.boss === 'bloom' ? 2 : 3);
+      const opts = free(2).filter((i) => !cells[i].moss);
       if (!opts.length) break;
       cells[rng.pick(opts)].moss = true;
     }
-    // moss may also sit under subscribers: let one seed spread once
-    const ventN = o.boss === 'audit' ? 6 : hz === 'vent' ? 3 : hz === 'mix' ? 2 : 0;
+    const ventN = o.boss === 'auditor' ? 4 : hz === 'vent' ? 3 : hz === 'mix' ? 2 : 0;
     for (let k = 0; k < ventN; k++) {
-      const opts = far(2).filter((i) => !cells[i].moss);
+      const opts = free(2).filter((i) => !cells[i].moss);
+      if (!opts.length) break;
+      cells[rng.pick(opts)].t = 'vent';
+    }
+    const deadN = o.boss === 'silence' ? 0 : hz === 'dead' ? 2 : hz === 'mix' ? 1 : 0;
+    for (let k = 0; k < deadN; k++) {
+      const opts = free(3);
       if (!opts.length) break;
       const c = rng.pick(opts);
-      cells[c].t = 'vent';
-      used.add(c);
-    }
-    const deadN = o.boss === 'silence' ? 3 : hz === 'dead' ? 2 : hz === 'mix' ? 1 : 0;
-    for (let k = 0; k < deadN; k++) {
-      const opts = far(3).filter((i) => !dead.includes(i));
-      if (!opts.length) break;
-      dead.push(rng.pick(opts));
+      for (let i = 0; i < n; i++) if (man(i, c) <= 1 && !dead.includes(i)) dead.push(i);
     }
   }
-  return { w, h, cells, uplink, subs, dead };
+
+  // inhabitants
+  const mobs: { id: string; cell: number }[] = [];
+  const spawn = (id: string, minD: number, pick?: (c: number[]) => number) => {
+    let opts = free(minD).filter((i) => cells[i].t === 'floor' && !mobs.some((m) => m.cell === i));
+    if (!opts.length) opts = free(2).filter((i) => !mobs.some((m) => m.cell === i));
+    if (!opts.length) return;
+    const c = pick ? pick(opts) : rng.pick(opts);
+    mobs.push({ id, cell: c });
+  };
+  const farthest = (c: number[]) => c.reduce((a, b) => (dist[b] > dist[a] ? b : a), c[0]);
+  if (o.tutorial) {
+    spawn('grub', 5, farthest);
+  } else if (o.boss) {
+    spawn(o.boss, 5, o.boss === 'root' ? (c) => c.reduce((a, b) => (man(b, idx(3, 3)) < man(a, idx(3, 3)) ? b : a), c[0]) : farthest);
+    const adds = o.boss === 'hoarder' ? 1 : o.boss === 'root' ? 0 : 2;
+    for (let k = 0; k < adds; k++) spawn(rng.weighted(SPAWNABLE, (id) => CREATURES[id].w[o.stratum]), 4);
+  } else {
+    const count = Math.max(1, st.mobs + (o.quirk === 'packed' ? 2 : 0) - (o.quirk === 'quiet' ? 1 : 0) + (o.extraMobs ?? 0) + (rng.chance(0.4) ? 1 : 0));
+    for (let k = 0; k < count; k++) spawn(rng.weighted(SPAWNABLE, (id) => CREATURES[id].w[o.stratum]), 4);
+  }
+  return { w, h, cells, start, exit, relays, dead, mobs };
 }
 
-export function districtName(stratum: number, rng: Rng): string {
+export function caveName(stratum: number, rng: Rng): string {
   const st = STRATA[stratum];
   return `${rng.pick(st.adj)} ${rng.pick(st.noun)}`;
 }

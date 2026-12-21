@@ -1,54 +1,53 @@
 import type { Profile, RunState } from './types';
-import { CORE } from './run';
-import { PARTS } from './content/parts';
-import { FIRMWARE } from './content/firmware';
-import { TECH_BY_ID } from './content/technicians';
+import { CORE, runScore } from './run';
+import { CARDS } from './content/cards';
+import { APPS } from './content/apps';
+import { EXPLORER_BY_ID } from './content/explorers';
+import { CREATURES } from './content/creatures';
 import { LORE_BY_ID } from './content/lore';
 
-export const PROFILE_VERSION = 1;
+export const PROFILE_VERSION = 2;
 
 export function defaultProfile(): Profile {
   return {
     v: PROFILE_VERSION,
-    unlockedTechs: ['intern'],
-    unlockedParts: [],
-    unlockedFirmware: [],
+    explorers: ['surveyor'],
+    cards: [],
+    apps: [],
     lore: [],
+    guide: [],
     maxPatch: 0,
     wins: 0,
     runs: 0,
     deepest: 0,
-    bestPing: 0,
-    bestRunData: 0,
-    techWins: {},
+    bestScore: 0,
+    explorerWins: {},
     dailyBest: {},
     tutorialDone: false,
     introSeen: false,
     full: false,
-    settings: { music: 0.6, sfx: 0.8, haptics: true, reduceMotion: false, fastPing: false },
-    seenFirmware: [],
-    seenParts: [],
+    settings: { music: 0.6, sfx: 0.8, haptics: true, reduceMotion: false, fast: false },
   };
 }
 
 /** Merge a loaded profile with defaults so older saves gain new fields. */
 export function migrateProfile(p: Partial<Profile> | null | undefined): Profile {
   const d = defaultProfile();
-  if (!p || typeof p !== 'object') return d;
+  if (!p || typeof p !== 'object' || p.v !== PROFILE_VERSION) return d;
   return { ...d, ...p, settings: { ...d.settings, ...(p.settings ?? {}) } } as Profile;
 }
 
 export interface Unlock {
-  kind: 'tech' | 'part' | 'firmware' | 'patch';
+  kind: 'explorer' | 'card' | 'app' | 'patch';
   id: string;
   name: string;
   why: string;
 }
 
-/** Depth reached: number of strata whose Outage was cleared (5 = Core rebooted). */
+/** Strata whose warden was passed (5 = reached the surface). */
 export function depthCleared(run: RunState): number {
   if (run.phase === 'victory' || run.endless) return CORE + 1;
-  return run.stratum; // stratum N reached means N outages cleared
+  return run.stratum;
 }
 
 export function reportRun(profile: Profile, run: RunState): Unlock[] {
@@ -56,56 +55,55 @@ export function reportRun(profile: Profile, run: RunState): Unlock[] {
   run.reported = true;
   const won = run.phase === 'victory' || run.endless;
   const depth = depthCleared(run);
+  const score = runScore(run);
   profile.runs++;
   profile.deepest = Math.max(profile.deepest, depth);
-  profile.bestPing = Math.max(profile.bestPing, run.stats.bestPing);
-  profile.bestRunData = Math.max(profile.bestRunData, run.stats.totalData);
+  profile.bestScore = Math.max(profile.bestScore, score);
   for (const l of run.lore) if (!profile.lore.includes(l) && LORE_BY_ID[l]) profile.lore.push(l);
+  for (const g of run.photos) if (!profile.guide.includes(g) && CREATURES[g]) profile.guide.push(g);
   profile.tutorialDone = true;
   if (won) {
     profile.wins++;
-    profile.techWins[run.tech] = (profile.techWins[run.tech] ?? 0) + 1;
+    profile.explorerWins[run.explorer] = (profile.explorerWins[run.explorer] ?? 0) + 1;
   }
-  if (run.daily) profile.dailyBest[run.daily] = Math.max(profile.dailyBest[run.daily] ?? 0, run.stats.totalData);
-  return checkUnlocks(profile, { depth, won, patch: run.patch, jobsCleared: run.stats.jobsCleared });
+  if (run.daily) profile.dailyBest[run.daily] = Math.max(profile.dailyBest[run.daily] ?? 0, score);
+  return checkUnlocks(profile, { won, patch: run.patch, caves: run.stats.caves });
 }
 
-export function checkUnlocks(profile: Profile, r: { depth: number; won: boolean; patch: number; jobsCleared: number }): Unlock[] {
+export function checkUnlocks(profile: Profile, r: { won: boolean; patch: number; caves: number }): Unlock[] {
   const out: Unlock[] = [];
-  const tech = (id: string, cond: boolean, why: string) => {
-    if (cond && !profile.unlockedTechs.includes(id)) {
-      profile.unlockedTechs.push(id);
-      out.push({ kind: 'tech', id, name: `${TECH_BY_ID[id].name}, ${TECH_BY_ID[id].title}`, why });
+  const explorer = (id: string, cond: boolean, why: string) => {
+    if (cond && !profile.explorers.includes(id)) {
+      profile.explorers.push(id);
+      out.push({ kind: 'explorer', id, name: `${EXPLORER_BY_ID[id].name}, ${EXPLORER_BY_ID[id].title}`, why });
     }
   };
-  const part = (id: string, cond: boolean, why: string) => {
-    if (cond && !profile.unlockedParts.includes(id)) {
-      profile.unlockedParts.push(id);
-      out.push({ kind: 'part', id, name: PARTS[id].name, why });
+  const card = (id: string, cond: boolean, why: string) => {
+    if (cond && !profile.cards.includes(id)) {
+      profile.cards.push(id);
+      out.push({ kind: 'card', id, name: CARDS[id].name, why });
     }
   };
-  const fw = (id: string, cond: boolean, why: string) => {
-    if (cond && !profile.unlockedFirmware.includes(id)) {
-      profile.unlockedFirmware.push(id);
-      out.push({ kind: 'firmware', id, name: FIRMWARE[id].name, why });
+  const app = (id: string, cond: boolean, why: string) => {
+    if (cond && !profile.apps.includes(id)) {
+      profile.apps.push(id);
+      out.push({ kind: 'app', id, name: APPS[id].name, why });
     }
   };
   const d = profile.deepest;
-  tech('myco', d >= 2, 'Cleared the Mycelium Commons');
-  tech('clerk', d >= 3, 'Cleared the Magma Ministry');
-  tech('cantor', profile.wins >= 1, 'Rebooted the Core');
-  part('sniffer', profile.runs >= 2, 'Played 2 runs');
-  fw('spambot', profile.runs >= 3, 'Played 3 runs');
-  fw('defaultpw', d >= 1, 'Cleared the Junkmarket');
-  fw('minimal', r.jobsCleared >= 5, 'Cleared 5 jobs in one run');
-  part('tower', d >= 2, 'Reached the Magma Ministry');
-  part('amp', d >= 3, 'Reached the Resonant Choir');
-  fw('tunneling', d >= 4, 'Reached the Core');
-  part('cache', profile.wins >= 1, 'Rebooted the Core');
-  fw('compression', profile.wins >= 1, 'Rebooted the Core');
+  explorer('forager', d >= 2, 'Got past the Bloom');
+  explorer('courier', d >= 3, 'Got past the Auditor');
+  explorer('cantor', profile.wins >= 1, 'Reached the surface');
+  card('overgrowth', profile.runs >= 2, 'Made 2 descents');
+  app('backup', profile.runs >= 3, 'Made 3 descents');
+  card('feedback', d >= 1, 'Got past the Hoarder');
+  app('fivebars', r.caves >= 6 || d >= 2, 'Charted 6 caves in one descent');
+  card('meshnet', d >= 3, 'Reached the Resonant Choir');
+  card('surge', d >= 4, 'Reached the Core');
+  app('duplicate', profile.wins >= 1, 'Reached the surface');
   if (r.won && r.patch >= profile.maxPatch && profile.maxPatch < 8) {
     profile.maxPatch = r.patch + 1;
-    out.push({ kind: 'patch', id: String(profile.maxPatch), name: `Patch level ${profile.maxPatch}`, why: 'Won on the highest patch' });
+    out.push({ kind: 'patch', id: String(profile.maxPatch), name: `Pressure ${profile.maxPatch}`, why: 'Surfaced at the highest pressure' });
   }
   return out;
 }

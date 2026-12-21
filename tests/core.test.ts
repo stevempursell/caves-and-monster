@@ -1,195 +1,285 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { fmtData, fmtMult } from '../src/core/format';
 import { Rng } from '../src/core/rng';
-import { fmtData } from '../src/core/format';
-import { generateBoard } from '../src/core/gen';
-import { computeSignal, type Ctx } from '../src/core/signal';
-import { computePing } from '../src/core/scoring';
-import { createJob, playCard, doPing, targetError, previewPlay } from '../src/core/job';
-import { newRun, runPlay, runPing, finishJob, chooseOption, advance, takeRewardPart, takeRewardFirmware, shopBuy, installFirmware, ctxOf } from '../src/core/run';
-import { defaultProfile, reportRun, migrateProfile } from '../src/core/meta';
-import type { JobState } from '../src/core/types';
+import { generateCave } from '../src/core/gen';
+import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
+import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend } from '../src/core/cave';
+import { defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
+import { newRun, chooseOption, finishCave, advance, installApp, shopBuy, takeRewardCard, takeRewardApp, runScore } from '../src/core/run';
+import { CARDS, CARD_LIST, cardText } from '../src/core/content/cards';
+import { APP_LIST } from '../src/core/content/apps';
+import { CREATURES } from '../src/core/content/creatures';
+import { EXPLORERS } from '../src/core/content/explorers';
+import { STRATA } from '../src/core/content/strata';
+import type { CaveState } from '../src/core/types';
+import { botTurn, playRun } from '../tools/sim';
 
-const ctx = (fw: string[] = [], tech = 'intern'): Ctx => ({ fw: new Set(fw), tech, runPings: 0, kitSize: 10 });
+const ctx = (apps: string[] = [], explorer = 'surveyor'): Ctx => ({ apps: new Set(apps), explorer, patch: 0 });
 
-function emptyJob(w = 7, h = 9): JobState {
-  const board = { w, h, cells: Array.from({ length: w * h }, () => ({ t: 'floor' as const, ex: false })), uplink: (h - 2) * w + 3, subs: [], dead: [] };
-  return createJob({ name: 't', stratum: 0, board, demand: 100, pings: 4, uplinkPower: 4, maxPower: 3, handSize: 5, reboots: 2, kit: [{ uid: 1, part: 'router' }, { uid: 2, part: 'router' }, { uid: 3, part: 'antenna' }, { uid: 4, part: 'booster' }, { uid: 5, part: 'drill' }], runPingsBefore: 0, noShuffle: true }, new Rng(1), ctx());
+/** A small hand-built cave: open 7×9 room with a rock border, one relay in the left wall. */
+function room(kit: string[], apps: string[] = []): CaveState {
+  const w = 7, h = 9;
+  const cells = Array.from({ length: w * h }, (_, i) => {
+    const x = i % w, y = Math.floor(i / w);
+    return { t: x === 0 || y === 0 || x === w - 1 || y === h - 1 ? ('rock' as const) : ('floor' as const), seen: true };
+  });
+  const relay = 4 * w; // x=0,y=4
+  cells[relay].t = 'floor';
+  const gen = { w, h, cells, start: 7 * w + 3, exit: 1 * w + 3, relays: [{ cell: relay, on: true }], dead: [], mobs: [] };
+  return createCave({ name: 'test', stratum: 0, depth: 0, gen, kit: kit.map((id, i) => ({ uid: i + 1, id })), hp: 20, maxHp: 20, noShuffle: true }, new Rng(1), ctx(apps));
 }
 
-describe('format', () => {
-  it('formats data units', () => {
-    expect(fmtData(512)).toBe('512 KB');
-    expect(fmtData(1024)).toBe('1.00 MB');
-    expect(fmtData(1024 * 1024 * 3.5)).toBe('3.50 GB');
+describe('format + rng', () => {
+  it('formats and repeats', () => {
+    expect(fmtData(1536)).toContain('MB');
+    expect(fmtMult(1.5)).toBe('×1.5');
+    const a = new Rng(42), b = new Rng(42);
+    for (let i = 0; i < 20; i++) expect(a.next()).toBe(b.next());
   });
 });
 
-describe('rng', () => {
-  it('is deterministic and serializable', () => {
-    const a = new Rng(42), b = new Rng(42);
-    for (let i = 0; i < 10; i++) expect(a.next()).toBe(b.next());
-    const c = new Rng(a.state);
-    expect(c.next()).toBe(a.next());
+describe('content', () => {
+  it('every card and app has text, every explorer kit is valid', () => {
+    for (const c of CARD_LIST) expect(cardText(c.id).length).toBeGreaterThan(5);
+    for (const c of CARD_LIST) expect(cardText(c.id, true)).not.toMatch(/\{/);
+    expect(new Set(APP_LIST.map((a) => a.id)).size).toBe(APP_LIST.length);
+    for (const e of EXPLORERS) for (const id of e.kit) expect(CARDS[id], `${e.id}:${id}`).toBeTruthy();
+    for (const s of STRATA) expect(CREATURES[s.boss].boss).toBe(true);
   });
 });
 
 describe('signal', () => {
-  it('decays with distance from the uplink', () => {
-    const job = emptyJob();
-    const sig = computeSignal(job, ctx());
-    expect(sig.bars[job.uplink]).toBe(4);
-    expect(sig.bars[job.uplink - 1]).toBe(3);
-    expect(sig.bars[job.uplink - 3]).toBe(1);
-    expect(sig.bars[job.uplink - 4]).toBe(0);
+  it('fades with distance and stops at rock', () => {
+    const cave = room([]);
+    const sig = computeSignal(cave, ctx());
+    const relay = cave.relays[0].cell;
+    expect(sig.bars[relay + 1]).toBe(3);
+    expect(sig.bars[relay + 2]).toBe(2);
+    expect(sig.bars[relay + 3]).toBe(1);
+    expect(sig.bars[relay + 4]).toBe(0);
+    expect(sig.bars[0]).toBe(0);
+    cave.relays[0].on = false;
+    expect(computeSignal(cave, ctx()).bars[relay + 1]).toBe(0);
   });
-  it('rock blocks signal unless tunneling', () => {
-    const job = emptyJob();
-    const u = job.uplink;
-    for (let y = 0; y < job.h; y++) job.cells[y * job.w + 2].t = 'rock';
-    expect(computeSignal(job, ctx()).bars[u - 1]).toBe(0);
-    expect(computeSignal(job, ctx()).bars[u - 2 - 2 * job.w]).toBe(0);
-    expect(computeSignal(job, ctx(['tunneling'])).bars[u - 2]).toBeGreaterThan(0);
-  });
-  it('transmitters only come online inside coverage', () => {
-    const job = emptyJob();
-    job.placed.push({ uid: 99, part: 'router', cell: 0, age: 0, bornPing: 0 });
-    const sig = computeSignal(job, ctx());
-    expect(sig.txs.find((t) => t.uid === 99)!.online).toBe(false);
-  });
-});
-
-describe('placement', () => {
-  it('requires signal and power', () => {
-    const job = emptyJob();
-    const card = job.hand.findIndex((c) => c.part === 'router');
-    expect(targetError(job, ctx(), job.hand[card], 0)).toBe('No signal here');
-    const res = playCard(job, ctx(), new Rng(1), card, job.uplink - 3 * job.w);
-    expect(res.ok).toBe(true);
-    expect(job.power).toBe(2);
-    expect(job.cells[job.uplink - 5 * job.w].ex).toBe(true);
-  });
-  it('preview is pure', () => {
-    const job = emptyJob();
-    const snap = JSON.stringify(job);
-    const p = previewPlay(job, ctx(), job.hand.findIndex((c) => c.part === 'router'), job.uplink - 2);
-    expect(p).not.toBeNull();
-    expect(JSON.stringify(job)).toBe(snap);
+  it('apps and explorers modify the Bars you count', () => {
+    const cave = room([]);
+    cave.pos = cave.relays[0].cell + 1;
+    expect(playerBars(cave, ctx())).toBe(3);
+    expect(playerBars(cave, ctx(['unlimited']))).toBe(4);
+    expect(playerBars(cave, ctx([], 'cantor'))).toBe(4);
+    cave.pos = cave.start;
+    expect(playerBars(cave, ctx())).toBe(0);
+    expect(playerBars(cave, ctx(['roaming']))).toBe(1);
   });
 });
 
-describe('scoring', () => {
-  it('pays rate × bars and respects min bars', () => {
-    const job = emptyJob();
-    job.subs.push({ id: 'burrow', cell: job.uplink - 1, streak: 0, paid: 0 });
-    job.subs.push({ id: 'streamer', cell: job.uplink - 2, streak: 0, paid: 0 });
-    const r = computePing(job, ctx());
-    expect(r.sum).toBe(3);
-    expect(r.contribs.find((c) => c.subId === 'streamer')!.note).toContain('needs');
-  });
-  it('applies mult from shrines and premium tier', () => {
-    const job = emptyJob();
-    job.uplinkPower = 6;
-    job.subs.push({ id: 'burrow', cell: job.uplink - 1, streak: 0, paid: 0 });
-    job.subs.push({ id: 'shrine', cell: job.uplink + 1, streak: 0, paid: 0 });
-    const r = computePing(job, ctx(['premium']));
-    expect(r.sum).toBe(10); // 1 × 5 bars × 2
-    expect(r.mult).toBe(2);
-    expect(r.score).toBe(20);
-  });
-  it('clears a job when demand is met', () => {
-    const job = emptyJob();
-    job.demand = 1;
-    job.subs.push({ id: 'burrow', cell: job.uplink - 1, streak: 0, paid: 0 });
-    const out = doPing(job, ctx(), new Rng(1));
-    expect(out.finished && out.cleared).toBe(true);
-  });
-});
-
-describe('generation', () => {
-  it('produces connected boards with subscribers for every stratum', () => {
-    for (let s = 0; s < 5; s++) {
-      for (let seed = 1; seed < 40; seed++) {
-        const b = generateBoard({ stratum: s, seed, jobIndex: 0, boss: s === 4 ? 'root' : undefined });
-        expect(b.subs.length).toBeGreaterThanOrEqual(6);
-        expect(b.cells[b.uplink].t).toBe('floor');
-        // every subscriber reachable through non-rock 8-neighbourhood
-        const seen = new Set([b.uplink]);
-        const q = [b.uplink];
-        while (q.length) {
-          const u = q.pop()!;
-          const x = u % b.w, y = (u / b.w) | 0;
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-            const nx = x + dx, ny = y + dy;
-            if (nx < 0 || ny < 0 || nx >= b.w || ny >= b.h) continue;
-            const v = ny * b.w + nx;
-            if (!seen.has(v) && b.cells[v].t !== 'rock') { seen.add(v); q.push(v); }
-          }
-        }
-        for (const sub of b.subs) expect(seen.has(sub.cell)).toBe(true);
+describe('cave generation', () => {
+  it('always has a reachable way down, relays in the walls, and sleeping creatures away from the entrance', () => {
+    for (let stratum = 0; stratum < 5; stratum++) {
+      for (let seed = 1; seed <= 60; seed++) {
+        const g = generateCave({ stratum, seed: seed * 977 + stratum });
+        const open = (i: number) => (g.cells[i].t === 'floor' || g.cells[i].t === 'vent') && !g.relays.some((r) => r.cell === i);
+        const seen = new Set([g.start]);
+        const q = [g.start];
+        while (q.length) for (const v of neighbors4(g, q.pop()!)) if (open(v) && !seen.has(v)) { seen.add(v); q.push(v); }
+        expect(seen.has(g.exit), `exit s${stratum} seed${seed}`).toBe(true);
+        expect(g.relays.length).toBeGreaterThanOrEqual(2);
+        for (const r of g.relays) expect(neighbors4(g, r.cell).some((v) => seen.has(v))).toBe(true);
+        for (const m of g.mobs) { expect(seen.has(m.cell)).toBe(true); expect(manhattan(g, m.cell, g.start)).toBeGreaterThanOrEqual(2); }
+        for (let i = 0; i < g.cells.length; i++) if (g.cells[i].poi && g.cells[i].poi !== 'geode') expect(seen.has(i)).toBe(true);
       }
     }
+  });
+  it('warden caves hold the warden and no exit', () => {
+    for (const st of STRATA) {
+      const g = generateCave({ stratum: STRATA.indexOf(st), seed: 5, boss: st.boss });
+      expect(g.exit).toBe(-1);
+      expect(g.mobs.some((m) => m.id === st.boss)).toBe(true);
+    }
+  });
+});
+
+describe('moving and acting', () => {
+  it('walks within the Step budget and stops at walls', () => {
+    const cave = room(['brace']);
+    const r = reachable(cave, ctx());
+    expect(Math.max(...r.cost.values())).toBe(3);
+    for (const c of r.cost.keys()) expect(walkable(cave, c)).toBe(true);
+    const up3 = cave.pos - 3 * cave.w;
+    const res = tapCell(cave, ctx(), new Rng(1), up3);
+    expect(res.ok).toBe(true);
+    expect(cave.pos).toBe(up3);
+    expect(cave.steps).toBe(0);
+    expect(tapCell(cave, ctx(), new Rng(1), up3 - cave.w).ok).toBe(false);
+  });
+  it('switches on a relay by tapping it from beside it', () => {
+    const cave = room([]);
+    cave.relays[0].on = false;
+    cave.pos = cave.relays[0].cell + 1;
+    expect(tapActions(cave, ctx()).get(cave.relays[0].cell)?.kind).toBe('relay');
+    expect(tapCell(cave, ctx(), new Rng(1), cave.relays[0].cell).ok).toBe(true);
+    expect(cave.relays[0].on).toBe(true);
+    expect(cave.steps).toBe(2);
+  });
+  it('Pickaxe hits a creature or digs rock; Tech needs signal and scales with Bars', () => {
+    const cave = room(['zap', 'pickaxe', 'pickaxe']);
+    const c = ctx();
+    const grub = makeMob(cave, c, 'grub', cave.pos - cave.w, true);
+    cave.mobs.push(grub);
+    expect(cardBlocked(cave, c, cave.hand.find((x) => x.id === 'zap')!)).toMatch(/signal/i);
+    const pick = () => cave.hand.findIndex((x) => x.id === 'pickaxe');
+    expect(validTargets(cave, c, cave.hand[pick()])).toContain(grub.cell);
+    expect(playCard(cave, c, new Rng(1), pick(), grub.cell).ok).toBe(true);
+    expect(grub.hp).toBe(1);
+    // dig the wall below
+    const wall = cave.pos + cave.w;
+    expect(cave.cells[wall].t).toBe('rock');
+    expect(playCard(cave, c, new Rng(1), pick(), wall).ok).toBe(true);
+    expect(cave.cells[wall].t).toBe('floor');
+    // stand beside the relay: 3 bars → Zap deals 6 and finishes a fresh grub
+    cave.pos = cave.relays[0].cell + 1;
+    const g2 = makeMob(cave, c, 'grub', cave.pos + 2, true);
+    cave.mobs.push(g2);
+    const zap = cave.hand.findIndex((x) => x.id === 'zap');
+    expect(playCard(cave, c, new Rng(1), zap, g2.cell).ok).toBe(true);
+    expect(cave.mobs.includes(g2)).toBe(false);
+    expect(cave.energy).toBe(0);
+  });
+  it('Block absorbs a bite; creatures wake only when lit', () => {
+    const cave = room(['brace', 'brace']);
+    const c = ctx();
+    const grub = makeMob(cave, c, 'grub', cave.pos - 2 * cave.w, true);
+    cave.mobs.push(grub);
+    playCard(cave, c, new Rng(1), 0);
+    expect(cave.block).toBe(5);
+    const f = forecast(cave, c);
+    expect(f.damage).toBe(0);
+    endTurn(cave, c, new Rng(1));
+    expect(cave.hp).toBe(20);
+    expect(grub.cell).toBe(cave.pos - cave.w);
+    const sleeper = makeMob(cave, c, 'grub', cave.pos + 1, false);
+    cave.mobs.push(sleeper);
+    const before = cave.hp;
+    cave.block = 99;
+    endTurn(cave, c, new Rng(1));
+    expect(sleeper.cell).toBe(cave.pos + 1);
+    expect(cave.hp).toBe(before);
+  });
+  it('the dark hurts more every turn once the lamp is out', () => {
+    const cave = room([]);
+    cave.light = 1;
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.hp).toBe(19);
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.hp).toBe(17);
+    const dm = room([], ['darkmode']);
+    dm.light = 1;
+    endTurn(dm, ctx(['darkmode']), new Rng(1));
+    expect(dm.hp).toBe(20);
+  });
+  it('descends only from the way down', () => {
+    const cave = room([]);
+    expect(descend(cave).ok).toBe(false);
+    cave.pos = cave.exit;
+    expect(descend(cave).ok).toBe(true);
+    expect(cave.phase).toBe('won');
+  });
+});
+
+describe('forecast', () => {
+  it('matches what ending the turn actually does, throughout bot-played caves', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    let checked = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const run = newRun(profile, { explorer: 'surveyor', seed: seed * 31 });
+      run.stratum = seed % 4;
+      chooseOption(run, 0);
+      for (let t = 0; t < 14 && run.cave && run.cave.phase === 'play'; t++) {
+        const cave = run.cave;
+        const c: Ctx = { apps: new Set(run.apps), explorer: run.explorer, patch: 0 };
+        const f = forecast(cave, c);
+        const copy = structuredClone(cave);
+        endTurn(copy, c, new Rng(7));
+        expect(cave.hp - copy.hp, `seed ${seed} turn ${t}`).toBe(f.damage);
+        checked++;
+        botTurn(run);
+      }
+    }
+    expect(checked).toBeGreaterThan(60);
   });
 });
 
 describe('run flow', () => {
-  it('runs a job end to end and survives a JSON round-trip', () => {
-    const prof = defaultProfile();
-    prof.tutorialDone = true;
-    let run = newRun(prof, { tech: 'intern', seed: 7 });
-    expect(run.phase).toBe('route');
+  it('plays a whole descent deterministically and survives a JSON round-trip', () => {
+    const a = playRun('surveyor', 0, 1234);
+    const b = playRun('surveyor', 0, 1234);
+    expect(a).toEqual(b);
+    expect(a.log.length).toBeGreaterThan(1);
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    const run = newRun(profile, { explorer: 'surveyor', seed: 99 });
     chooseOption(run, 0);
-    expect(run.phase).toBe('job');
-    run = JSON.parse(JSON.stringify(run));
-    for (let guard = 0; guard < 10 && run.job!.phase === 'plan'; guard++) {
-      const i = run.job!.hand.findIndex((c) => c.part === 'router');
-      if (i >= 0) {
-        const sig = computeSignal(run.job!, ctxOf(run));
-        const cell = sig.bars.findIndex((b, idx) => b === 1 && !targetError(run.job!, ctxOf(run), run.job!.hand[i], idx, sig));
-        if (cell >= 0) runPlay(run, i, cell);
-      }
-      runPing(run);
-    }
-    finishJob(run);
-    expect(['reward', 'over']).toContain(run.phase);
-    if (run.phase === 'reward') {
-      if (run.reward!.parts.length) takeRewardPart(run, run.reward!.parts[0]);
-      else takeRewardFirmware(run, run.reward!.firmware[0] ?? null);
-      advance(run);
-      expect(run.phase).not.toBe('reward');
-    }
-    const u = reportRun(prof, run);
-    expect(Array.isArray(u)).toBe(true);
-    expect(prof.runs).toBe(1);
+    botTurn(run);
+    const copy = JSON.parse(JSON.stringify(run));
+    botTurn(run);
+    botTurn(copy);
+    expect(copy).toEqual(JSON.parse(JSON.stringify(run)));
   });
-  it('firmware slots are enforced', () => {
-    const run = newRun(defaultProfile(), { tech: 'intern', seed: 3 });
-    for (const id of ['fiber', 'socket', 'pockets', 'safemode', 'loyalty']) expect(installFirmware(run, id)).toBe(true);
-    expect(installFirmware(run, 'premium')).toBe(false);
-    expect(installFirmware(run, 'premium', 0)).toBe(true);
-    expect(run.firmware).toContain('premium');
-    expect(run.firmware).not.toContain('fiber');
-  });
-  it('shop purchases spend quartz', () => {
-    const prof = defaultProfile();
-    prof.tutorialDone = true;
-    const run = newRun(prof, { tech: 'intern', seed: 11 });
-    run.step = 3; // bazaar
-    run.quartz = 500;
-    advance({ ...run, step: 2 } as never);
-    // open shop directly via step
-    run.phase = 'route';
-    run.step = 2;
+  it('rewards, app storage and the bazaar behave', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    const run = newRun(profile, { explorer: 'surveyor', seed: 5 });
+    chooseOption(run, 0);
+    run.cave!.pos = run.cave!.exit;
+    run.cave!.cells[run.cave!.exit].seen = true;
+    expect(descend(run.cave!).ok).toBe(true);
+    finishCave(run);
+    expect(run.phase).toBe('reward');
+    const n = run.kit.length;
+    if (run.reward!.cards.length) { takeRewardCard(run, run.reward!.cards[0]); expect(run.kit.length).toBe(n + 1); }
+    else expect(takeRewardApp(run, run.reward!.apps[0])).toBe(true);
     advance(run);
-    expect(run.phase).toBe('shop');
-    const before = run.kit.length;
-    const i = run.shop!.items.findIndex((it) => it.kind === 'part');
-    expect(shopBuy(run, i)).toBe(true);
-    expect(run.kit.length).toBe(before + 1);
-    expect(run.quartz).toBeLessThan(500);
+    for (const id of ['torch', 'pedometer', 'autobright', 'twofactor', 'autoreply']) installApp(run, id);
+    run.apps = run.apps.slice(0, 5);
+    expect(installApp(run, 'vitals')).toBe(false);
+    const hp = run.maxHp;
+    expect(installApp(run, 'vitals', 0)).toBe(true);
+    expect(run.maxHp).toBe(hp + 5);
+    expect(run.apps.length).toBe(5);
+    expect(runScore(run)).toBeGreaterThan(0);
+    // bazaar
+    while (run.phase !== 'shop') {
+      if (run.phase === 'route') { const i = run.options.findIndex((o) => o.kind === 'bazaar'); chooseOption(run, Math.max(0, i)); }
+      if (run.phase === 'cave') { run.cave!.phase = 'won'; finishCave(run); }
+      if (run.phase === 'reward') advance(run);
+      if (run.phase === 'event' || run.phase === 'spring') advance(run);
+    }
+    run.quartz = 0;
+    expect(shopBuy(run, 0)).toBe(false);
+    run.quartz = 500;
+    const k = run.kit.length;
+    expect(shopBuy(run, 0)).toBe(true);
+    expect(run.kit.length).toBe(k + 1);
+    expect(shopBuy(run, 0)).toBe(false);
   });
-  it('profile migration fills new fields', () => {
-    const p = migrateProfile({ runs: 4 } as never);
-    expect(p.runs).toBe(4);
-    expect(p.settings.music).toBeGreaterThan(0);
+  it('reports a finished run once and unlocks things', () => {
+    const profile = defaultProfile();
+    const run = newRun(profile, { explorer: 'surveyor', seed: 3 });
+    run.phase = 'over';
+    run.stratum = 2;
+    const unlocks = reportRun(profile, run);
+    expect(profile.runs).toBe(1);
+    expect(profile.explorers).toContain('forager');
+    expect(unlocks.some((u) => u.kind === 'explorer')).toBe(true);
+    expect(reportRun(profile, run)).toEqual([]);
+    expect(profile.runs).toBe(1);
+  });
+  it('migrates old or broken profiles to defaults', () => {
+    expect(migrateProfile(null).explorers).toEqual(['surveyor']);
+    expect(migrateProfile({ v: 1 } as never).explorers).toEqual(['surveyor']);
+    const p = migrateProfile({ v: 2, wins: 3, settings: { music: 0.1 } } as never);
+    expect(p.wins).toBe(3);
+    expect(p.settings.sfx).toBe(0.8);
   });
 });

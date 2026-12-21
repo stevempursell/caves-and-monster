@@ -1,33 +1,35 @@
+// A whole descent: route choices, caves, rewards, the Bazaar, encounters, springs.
 import { Rng, hashString } from './rng';
-import type { CardInst, DistrictOption, NodeOption, Profile, RouteOption, RunState, ShopItem, StepKind } from './types';
-import { PARTS, RARITY_PRICE, type Rarity } from './content/parts';
-import { FIRMWARE, FW_PRICE } from './content/firmware';
-import { STRATA, QUIRKS, QUIRK_IDS, BOSSES } from './content/strata';
-import { TECH_BY_ID } from './content/technicians';
+import type { CardInst, CaveOption, NodeOption, Profile, RunState, ShopItem, StepKind } from './types';
+import { CARDS, RARITY_PRICE, type Rarity } from './content/cards';
+import { APPS, APP_PRICE } from './content/apps';
+import { STRATA, QUIRKS, QUIRK_IDS } from './content/strata';
+import { CREATURES } from './content/creatures';
+import { EXPLORER_BY_ID } from './content/explorers';
 import { EVENTS, EVENT_BY_ID, type EventApi } from './content/events';
 import { LORE, BOSS_LORE } from './content/lore';
-import { generateBoard, districtName } from './gen';
-import { createJob, doPing, playCard, reboot, type JobEvent, type PingOutcome, type PlayResult } from './job';
+import { generateCave, caveName } from './gen';
+import { createCave, descend, endTurn, playCard, tapCell, type ActResult, type CaveEvent } from './cave';
 import type { Ctx } from './signal';
 
-export const RUN_VERSION = 1;
+export const RUN_VERSION = 2;
 export const CORE = 4;
 export const STRATA_COUNT = 5;
 
 export const PATCHES: { n: number; name: string; text: string }[] = [
-  { n: 0, name: 'v1.0', text: 'Factory settings.' },
-  { n: 1, name: 'Patch 1.1', text: 'Demand +10%.' },
-  { n: 2, name: 'Patch 1.2', text: 'Start with 2 Reputation.' },
-  { n: 3, name: 'Patch 1.3', text: 'Bazaar prices +20%.' },
-  { n: 4, name: 'Patch 1.4', text: 'Only 1 Reboot per job.' },
-  { n: 5, name: 'Patch 1.5', text: 'Outages demand +20%.' },
-  { n: 6, name: 'Patch 1.6', text: 'Uplinks −1 Power from Stratum II on.' },
-  { n: 7, name: 'Patch 1.7', text: 'Hand size −1.' },
-  { n: 8, name: 'Patch 2.0', text: 'Demand +20% more. Good luck.' },
+  { n: 0, name: 'Sea Level', text: 'The standard descent.' },
+  { n: 1, name: 'Pressure 1', text: 'Creatures have +15% HP.' },
+  { n: 2, name: 'Pressure 2', text: 'Start with 4 less max HP.' },
+  { n: 3, name: 'Pressure 3', text: 'Bazaar prices +20%.' },
+  { n: 4, name: 'Pressure 4', text: '−1 Light in every cave.' },
+  { n: 5, name: 'Pressure 5', text: 'Wardens have +25% HP.' },
+  { n: 6, name: 'Pressure 6', text: '+1 creature in every cave.' },
+  { n: 7, name: 'Pressure 7', text: 'Hand size −1.' },
+  { n: 8, name: 'Pressure 8', text: 'Creatures hit for +1. Good luck.' },
 ];
 
 export interface NewRunOpts {
-  tech: string;
+  explorer: string;
   patch?: number;
   seed?: number;
   daily?: string;
@@ -35,36 +37,38 @@ export interface NewRunOpts {
 
 export function newRun(profile: Profile, o: NewRunOpts): RunState {
   const seed = o.seed ?? (o.daily ? hashString('daily:' + o.daily) : (Math.random() * 2 ** 32) >>> 0);
-  const tech = TECH_BY_ID[o.tech] ?? TECH_BY_ID.intern;
+  const ex = EXPLORER_BY_ID[o.explorer] ?? EXPLORER_BY_ID.surveyor;
   const patch = o.patch ?? 0;
   let uid = 1;
-  const kit: CardInst[] = tech.kit.map((part) => ({ uid: uid++, part }));
+  const kit: CardInst[] = ex.kit.map((id) => ({ uid: uid++, id }));
+  const maxHp = ex.hp - (patch >= 2 ? 4 : 0);
   const run: RunState = {
     v: RUN_VERSION,
     seed,
     rng: seed ^ 0x9e3779b9,
-    tech: tech.id,
+    explorer: ex.id,
     patch,
     daily: o.daily,
     endless: false,
     stratum: 0,
     step: 0,
-    rep: patch >= 2 ? 2 : 3,
-    maxRep: 3,
-    quartz: tech.quartz,
+    hp: maxHp,
+    maxHp,
+    quartz: ex.quartz,
     kit,
     nextUid: uid,
-    firmware: [],
-    fwSlots: 5 + (tech.id === 'clerk' ? 1 : 0),
+    apps: [],
+    appSlots: 5,
     phase: 'route',
     options: [],
-    stats: { jobsCleared: 0, bestPing: 0, totalData: 0, pings: 0, fullBars: 0, placed: 0, startedAt: Date.now() },
+    stats: { caves: 0, kills: 0, relays: 0, steps: 0, quartz: 0, photos: 0, damage: 0, bestHit: 0, startedAt: Date.now() },
     lore: [],
     loreSeen: [...profile.lore],
-    poolParts: Object.values(PARTS).filter((p) => !p.locked || profile.unlockedParts.includes(p.id)).map((p) => p.id),
-    poolFw: Object.values(FIRMWARE).filter((f) => !f.locked || profile.unlockedFirmware.includes(f.id)).map((f) => f.id),
+    photos: [],
+    poolCards: Object.values(CARDS).filter((c) => !c.locked || profile.cards.includes(c.id)).map((c) => c.id),
+    poolApps: Object.values(APPS).filter((a) => !a.locked || profile.apps.includes(a.id)).map((a) => a.id),
     removals: 0,
-    jobIndex: 0,
+    caveIndex: 0,
     flags: {},
   };
   if (!profile.tutorialDone && !o.daily) run.flags.tutorial = 1;
@@ -73,17 +77,17 @@ export function newRun(profile: Profile, o: NewRunOpts): RunState {
 }
 
 export function ctxOf(run: RunState): Ctx {
-  return { fw: new Set(run.firmware), tech: run.tech, runPings: run.stats.pings, kitSize: run.kit.length };
+  return { apps: new Set(run.apps), explorer: run.explorer, patch: run.patch };
 }
 
-/** Stratum definition index for hazards/palette (endless cycles I–IV with Core visuals excluded). */
+/** Stratum definition index for hazards/palette (endless cycles I–IV). */
 export function stratumIndex(run: RunState): number {
   return run.stratum <= CORE ? run.stratum : (run.stratum - CORE - 1) % 4;
 }
 
 export function plan(run: RunState): StepKind[] {
   if (run.stratum === CORE) return ['inter', 'boss'];
-  return ['job', 'inter', 'job', 'bazaar', 'boss'];
+  return ['cave', 'inter', 'cave', 'bazaar', 'boss'];
 }
 
 export function currentStep(run: RunState): StepKind {
@@ -97,23 +101,6 @@ function commit(run: RunState, r: Rng) {
   run.rng = r.state;
 }
 
-const DEMAND = [50, 75, 110, 170, 270, 440, 660, 930, 1280, 1900, 2600, 3450, 4700];
-const BOSS_DEMAND: Record<string, number> = { baron: 1.3, bloom: 1.3, audit: 1.25, silence: 1.1, root: 2 };
-
-export function demandFor(run: RunState, opt: { quirk?: string; boss?: string }): number {
-  const g = run.jobIndex;
-  // Demand curve fitted to tools/sim.ts output (greedy bot ≈ 1.25× early, ≈ 1.0× late). Endless grows 40%/job.
-  const base = g < DEMAND.length ? DEMAND[g] : DEMAND[DEMAND.length - 1] * Math.pow(1.4, g - DEMAND.length + 1);
-  let d = base;
-  if (opt.quirk) d *= QUIRKS[opt.quirk].demand;
-  if (opt.boss) d *= BOSS_DEMAND[opt.boss] ?? 1.3;
-  if (run.patch >= 1) d *= 1.1;
-  if (opt.boss && run.patch >= 5) d *= 1.2;
-  if (run.patch >= 8) d *= 1.2;
-  if (run.flags.tutorial && g === 0) d = 26;
-  return Math.max(10, Math.round(d / 5) * 5);
-}
-
 function rollTier(r: Rng, base: 'common' | 'uncommon' | 'rare'): 'common' | 'uncommon' | 'rare' {
   if (base === 'rare') return 'rare';
   const x = r.next();
@@ -121,20 +108,24 @@ function rollTier(r: Rng, base: 'common' | 'uncommon' | 'rare'): 'common' | 'unc
   return x < 0.6 ? 'common' : x < 0.92 ? 'uncommon' : 'rare';
 }
 
-function makeDistrict(run: RunState, r: Rng, boss?: string): DistrictOption {
+function bossOf(run: RunState): string {
+  return run.stratum === CORE ? 'root' : STRATA[stratumIndex(run)].boss;
+}
+
+function makeCave(run: RunState, r: Rng, boss?: string): CaveOption {
   const s = stratumIndex(run);
-  const quirk = boss || (run.flags.tutorial && run.jobIndex === 0) ? undefined : r.chance(0.75) ? r.pick(QUIRK_IDS) : undefined;
+  const quirk = boss || (run.flags.tutorial && run.caveIndex === 0) ? undefined : r.chance(0.75) ? r.pick(QUIRK_IDS) : undefined;
   const q = quirk ? QUIRKS[quirk] : undefined;
-  let tier: DistrictOption['rewardTier'] = run.stratum >= 2 ? 'uncommon' : 'common';
+  let tier: CaveOption['rewardTier'] = run.stratum >= 2 ? 'uncommon' : 'common';
   if (q?.tierUp) tier = tier === 'common' ? 'uncommon' : 'rare';
   return {
-    kind: 'district',
-    name: boss ? BOSSES[boss].name : districtName(s, r),
+    kind: 'cave',
+    name: boss ? CREATURES[boss].name : caveName(s, r),
     quirk,
     seed: (r.next() * 2 ** 32) >>> 0,
     bonusQuartz: q?.quartz ?? 0,
     rewardTier: boss ? 'rare' : tier,
-    rewardKind: boss ? 'firmware' : r.chance(0.2) ? 'firmware' : 'part',
+    rewardKind: boss ? 'app' : r.chance(0.22) ? 'app' : 'card',
   };
 }
 
@@ -145,9 +136,14 @@ export function enterStep(run: RunState) {
   run.event = undefined;
   run.shop = undefined;
   run.springDone = undefined;
-  if (kind === 'job') {
-    if (run.flags.tutorial && run.jobIndex === 0) run.options = [makeDistrict(run, r)];
-    else run.options = [makeDistrict(run, r), makeDistrict(run, r)];
+  if (kind === 'cave') {
+    if (run.flags.tutorial && run.caveIndex === 0) run.options = [makeCave(run, r)];
+    else {
+      const a = makeCave(run, r);
+      let b = makeCave(run, r);
+      for (let k = 0; k < 4 && b.quirk === a.quirk; k++) b = makeCave(run, r);
+      run.options = [a, b];
+    }
     run.phase = 'route';
   } else if (kind === 'inter') {
     const kinds: NodeOption['kind'][] = r.shuffle(['bazaar', 'event', 'spring'] as NodeOption['kind'][]).slice(0, 2);
@@ -157,9 +153,7 @@ export function enterStep(run: RunState) {
     run.options = [];
     openShop(run, r);
   } else {
-    const st = STRATA[stratumIndex(run)];
-    const boss = run.stratum === CORE ? 'root' : st.boss;
-    run.options = [makeDistrict(run, r, boss)];
+    run.options = [makeCave(run, r, bossOf(run))];
     run.phase = 'route';
   }
   commit(run, r);
@@ -169,7 +163,7 @@ export function chooseOption(run: RunState, i: number) {
   const opt = run.options[i];
   if (!opt || run.phase !== 'route') return;
   const r = rngOf(run);
-  if (opt.kind === 'district') startJob(run, opt, r);
+  if (opt.kind === 'cave') startCave(run, opt, r);
   else if (opt.kind === 'bazaar') openShop(run, r);
   else if (opt.kind === 'event') openEvent(run, r);
   else {
@@ -179,61 +173,29 @@ export function chooseOption(run: RunState, i: number) {
   commit(run, r);
 }
 
-function startJob(run: RunState, opt: DistrictOption, r: Rng) {
+function startCave(run: RunState, opt: CaveOption, r: Rng) {
   const ctx = ctxOf(run);
-  const s = stratumIndex(run);
-  const boss = currentStep(run) === 'boss' ? (run.stratum === CORE ? 'root' : STRATA[s].boss) : undefined;
-  const tutorial = !!run.flags.tutorial && run.jobIndex === 0;
-  const board = generateBoard({ stratum: run.stratum === CORE ? CORE : s, seed: opt.seed, quirk: opt.quirk, boss, jobIndex: run.jobIndex, tutorial });
-  let uplinkPower = 4;
-  if (opt.quirk === 'oldwire') uplinkPower -= 1;
-  if (boss === 'root') uplinkPower = 5;
-  if (run.patch >= 6 && run.stratum >= 1) uplinkPower -= 1;
-  let pings = boss === 'root' ? 5 : opt.quirk === 'rush' ? 3 : 4;
-  if (ctx.fw.has('overtime')) pings += 1;
-  let hand = 5 + (ctx.fw.has('pockets') ? 1 : 0) - (run.patch >= 7 ? 1 : 0);
-  if (tutorial) hand = 4;
-  const reboots = (run.patch >= 4 ? 1 : 2) + (ctx.fw.has('safemode') ? 1 : 0);
-  run.pendingDistrict = opt;
-  run.job = createJob(
-    {
-      name: opt.name, stratum: run.stratum === CORE ? CORE : s, boss, quirk: opt.quirk, board,
-      demand: demandFor(run, { quirk: opt.quirk, boss }), pings, uplinkPower,
-      maxPower: 3 + (ctx.fw.has('socket') ? 1 : 0), handSize: hand, reboots,
-      kit: tutorial ? tutorialKit(run) : run.kit, runPingsBefore: run.stats.pings, noShuffle: tutorial,
-    },
+  const s = run.stratum === CORE ? CORE : stratumIndex(run);
+  const boss = currentStep(run) === 'boss' ? bossOf(run) : undefined;
+  const tutorial = !!run.flags.tutorial && run.caveIndex === 0;
+  const gen = generateCave({ stratum: s, seed: opt.seed, quirk: opt.quirk, boss, tutorial, extraMobs: run.patch >= 6 ? 1 : 0 });
+  run.pending = opt;
+  run.cave = createCave(
+    { name: opt.name, stratum: s, boss, quirk: opt.quirk, depth: run.caveIndex, gen, kit: tutorial ? tutorialKit(run) : run.kit, hp: run.hp, maxHp: run.maxHp, noShuffle: tutorial },
     r, ctx,
   );
-  run.phase = 'job';
+  run.phase = 'cave';
 }
 
+/** The first cave deals a scripted opening hand (cards are drawn from the end of the pile). */
 function tutorialKit(run: RunState): CardInst[] {
-  // The tutorial deals a scripted hand: routers first, then the rest of the Kit.
-  // cards are drawn from the end: first hand = Router, Router, Antenna, Router
-  const take = (part: string) => {
-    const i = pool.findIndex((c) => c.part === part);
+  const pool = run.kit.map((c) => ({ ...c }));
+  const take = (id: string) => {
+    const i = pool.findIndex((c) => c.id === id);
     return i >= 0 ? pool.splice(i, 1)[0] : undefined;
   };
-  const pool = [...run.kit];
-  const first = ['router', 'antenna', 'router', 'router'].map(take).filter(Boolean) as CardInst[];
-  return [...pool, ...first];
-}
-
-/** Apply job events at run level (lore from caches). */
-function absorbEvents(run: RunState, r: Rng, ev: JobEvent[]): string[] {
-  const found: string[] = [];
-  for (const e of ev) {
-    if (e.type === 'collect' && e.item === 'cache') {
-      const lore = nextLore(run);
-      if (lore && (r.chance(0.7) || run.lore.length === 0)) {
-        run.lore.push(lore);
-        run.loreSeen.push(lore);
-        run.job?.lore.push(lore);
-        found.push(lore);
-      }
-    }
-  }
-  return found;
+  const first = ['brace', 'sling', 'pickaxe', 'zap', 'pickaxe'].map(take).filter(Boolean) as CardInst[];
+  return [...pool, ...first.reverse()];
 }
 
 function nextLore(run: RunState): string | null {
@@ -241,170 +203,157 @@ function nextLore(run: RunState): string | null {
   const seen = new Set(run.loreSeen);
   const cand = LORE.filter((l) => l.stratum <= s && !seen.has(l.id));
   if (!cand.length) return null;
-  // prefer the current stratum's story first
   const here = cand.filter((l) => l.stratum === s);
   return (here[0] ?? cand[0]).id;
 }
 
-export interface RunPlayResult extends PlayResult {
+export interface RunActResult extends ActResult {
+  /** lore entries recovered by this action */
   lore: string[];
+  /** creature ids newly added to the field guide */
+  guide: string[];
 }
 
-export function runPlay(run: RunState, handIdx: number, cell = -1): RunPlayResult {
-  const job = run.job!;
-  const r = rngOf(run);
-  const res = playCard(job, ctxOf(run), r, handIdx, cell);
-  let lore: string[] = [];
-  if (res.ok) {
-    run.stats.placed++;
-    lore = absorbEvents(run, r, res.events);
+/** Fold what happened in the cave into the run: stats, lore, field guide, used-up apps. */
+function absorb(run: RunState, res: ActResult): RunActResult {
+  const cave = run.cave!;
+  const lore: string[] = [];
+  const guide: string[] = [];
+  for (const e of res.events) {
+    if (e.t === 'lore') {
+      const id = nextLore(run);
+      if (id) { run.lore.push(id); run.loreSeen.push(id); cave.lore.push(id); lore.push(id); }
+    } else if (e.t === 'photo' && e.id) {
+      run.stats.photos++;
+      if (!run.photos.includes(e.id)) { run.photos.push(e.id); guide.push(e.id); }
+    } else if (e.t === 'kill') run.stats.kills++;
+    else if (e.t === 'relay' && e.on) run.stats.relays++;
+    else if (e.t === 'hit') { run.stats.damage += e.n ?? 0; run.stats.bestHit = Math.max(run.stats.bestHit, e.n ?? 0); }
+    else if (e.t === 'backup') run.apps = run.apps.filter((a) => a !== 'backup');
+    else if (e.t === 'dead') run.cause = e.text;
   }
-  commit(run, r);
-  return { ...res, lore };
+  run.hp = cave.hp;
+  return { ...res, lore, guide };
 }
 
-export function runReboot(run: RunState): boolean {
+function act(run: RunState, f: (r: Rng) => ActResult): RunActResult {
   const r = rngOf(run);
-  const ok = reboot(run.job!, r);
+  const res = f(r);
   commit(run, r);
-  return ok;
+  return res.ok ? absorb(run, res) : { ...res, lore: [], guide: [] };
 }
 
-export interface RunPingResult extends PingOutcome {
-  lore: string[];
-}
+export const runTap = (run: RunState, cell: number) => act(run, (r) => tapCell(run.cave!, ctxOf(run), r, cell));
+export const runPlay = (run: RunState, handIdx: number, target = -1) => act(run, (r) => playCard(run.cave!, ctxOf(run), r, handIdx, target));
+export const runEndTurn = (run: RunState) => act(run, (r) => endTurn(run.cave!, ctxOf(run), r));
+export const runDescend = (run: RunState) => act(run, () => descend(run.cave!));
 
-export function runPing(run: RunState): RunPingResult {
-  const job = run.job!;
-  const r = rngOf(run);
-  const out = doPing(job, ctxOf(run), r);
-  run.stats.pings++;
-  run.stats.totalData += out.report.score;
-  run.stats.bestPing = Math.max(run.stats.bestPing, out.report.score);
-  run.stats.fullBars += out.report.fullBars;
-  const lore = absorbEvents(run, r, out.events);
-  commit(run, r);
-  return { ...out, lore };
-}
-
-/** Called once the job's phase is 'done'. Builds the reward screen or ends the run. */
-export function finishJob(run: RunState) {
-  const job = run.job!;
-  const opt = run.pendingDistrict!;
+/** Called once the cave's phase is 'won' or 'dead'. Builds the reward screen or ends the run. */
+export function finishCave(run: RunState) {
+  const cave = run.cave!;
+  const opt = run.pending!;
   const ctx = ctxOf(run);
   const r = rngOf(run);
-  const isBoss = !!job.boss;
-  const breakdown: [string, number][] = [];
-  let quartz = 0;
-  if (job.cleared) {
-    run.stats.jobsCleared++;
-    const base = 10 + 2 * Math.min(run.stratum, 6);
-    breakdown.push(['Job cleared', base]);
-    quartz += base;
-    const unused = job.pings - job.ping;
-    if (unused > 0) { breakdown.push([`Unused pings ×${unused}`, unused * 4]); quartz += unused * 4; }
-    if (opt.bonusQuartz) { breakdown.push(['District bonus', opt.bonusQuartz]); quartz += opt.bonusQuartz; }
-    if (run.tech === 'clerk') { breakdown.push(['Filed in Triplicate', 2]); quartz += 2; }
-    if (ctx.fw.has('compression')) {
-      const over = Math.min(15, Math.floor(((job.total - job.demand) / job.demand) * 10));
-      if (over > 0) { breakdown.push(['Compression', over]); quartz += over; }
-    }
-    if (isBoss) { breakdown.push(['Outage resolved', 15]); quartz += 15; }
-  } else {
-    const loss = isBoss ? 2 : 1;
-    run.rep -= loss;
-    breakdown.push([isBoss ? 'Outage unresolved: −2 Reputation' : 'Demand missed: −1 Reputation', 0]);
-    const pity = 5;
-    breakdown.push(['Hazard pay', pity]);
-    quartz += pity;
-  }
-  if (job.found) { breakdown.push(['Found on site', job.found]); quartz += job.found; }
-  if (ctx.fw.has('interest')) {
-    const i = Math.min(6, Math.floor((run.quartz + quartz) / 5));
-    if (i) { breakdown.push(['Quartz Interest', i]); quartz += i; }
-  }
-  quartz = Math.max(0, quartz);
-  run.quartz += quartz;
-  if (job.cleared && isBoss) {
-    const bl = BOSS_LORE[Math.min(job.stratum, CORE)];
-    if (bl && !run.loreSeen.includes(bl.id)) { run.lore.push(bl.id); run.loreSeen.push(bl.id); }
-  }
+  const isBoss = !!cave.boss;
+  run.hp = cave.hp;
+  run.stats.steps += cave.stepsTaken;
   if (run.flags.tutorial) delete run.flags.tutorial;
-  run.jobIndex++;
-  if (run.rep <= 0) {
+  run.caveIndex++;
+  if (cave.phase === 'dead') {
     run.phase = 'over';
-    run.job = undefined;
+    run.cave = undefined;
     commit(run, r);
     return;
   }
-  const parts: string[] = [];
-  const firmware: string[] = [];
-  if (job.cleared) {
-    if (opt.rewardKind === 'firmware' || isBoss) {
-      firmware.push(...rollFirmware(run, r, 3, isBoss ? 'uncommon' : opt.rewardTier));
-    } else {
-      for (let k = 0; k < 3; k++) parts.push(rollPart(run, r, rollTier(r, opt.rewardTier), parts));
-    }
+  run.stats.caves++;
+  const breakdown: [string, number][] = [];
+  let quartz = 0;
+  const add = (label: string, n: number) => { if (n) { breakdown.push([label, n]); quartz += n; } };
+  add(isBoss ? 'Warden passed' : 'Cave charted', isBoss ? 20 : 8 + 2 * Math.min(run.stratum, 6));
+  add('Found below', cave.found);
+  if (!isBoss) add(`Lamp oil left ×${Math.min(6, cave.light)}`, Math.min(6, cave.light));
+  add('Cave bonus', Math.max(-quartz, opt.bonusQuartz));
+  if (ctx.apps.has('interest')) add('Quartz Savings', Math.min(5, Math.floor((run.quartz + quartz) / 10)));
+  run.quartz += quartz;
+  run.stats.quartz += quartz;
+  const heal = (isBoss ? 6 : 0) + (ctx.apps.has('vitals') ? 2 : 0);
+  if (heal && run.hp < run.maxHp) {
+    const h = Math.min(heal, run.maxHp - run.hp);
+    run.hp += h;
+    breakdown.push([`Caught your breath: +${h} HP`, 0]);
   }
-  run.reward = { parts, firmware, quartz, breakdown, isBoss, cleared: job.cleared };
+  if (isBoss) {
+    const bl = BOSS_LORE[Math.min(cave.stratum, CORE)];
+    if (bl && !run.loreSeen.includes(bl.id)) { run.lore.push(bl.id); run.loreSeen.push(bl.id); }
+  }
+  const cards: string[] = [];
+  const apps: string[] = [];
+  if (opt.rewardKind === 'app' || isBoss) apps.push(...rollApps(run, r, 3, isBoss ? 'uncommon' : opt.rewardTier));
+  if (!apps.length) for (let k = 0; k < 3; k++) cards.push(rollCard(run, r, rollTier(r, opt.rewardTier), cards));
+  run.reward = { cards, apps, quartz, breakdown, isBoss };
   run.phase = 'reward';
   commit(run, r);
 }
 
-export function rollPart(run: RunState, r: Rng, tier: Rarity, exclude: string[] = []): string {
-  const pool = run.poolParts.filter((id) => !exclude.includes(id));
-  const byTier = pool.filter((id) => PARTS[id].rarity === tier);
-  const list = byTier.length ? byTier : pool.filter((id) => PARTS[id].rarity !== 'starter');
-  return r.pick(list.length ? list : pool);
+export function rollCard(run: RunState, r: Rng, tier: Rarity, exclude: string[] = []): string {
+  const pool = run.poolCards.filter((id) => !exclude.includes(id) && CARDS[id].rarity !== 'starter');
+  const byTier = pool.filter((id) => CARDS[id].rarity === tier);
+  return r.pick(byTier.length ? byTier : pool);
 }
 
-export function rollFirmware(run: RunState, r: Rng, n: number, base: 'common' | 'uncommon' | 'rare'): string[] {
+export function rollApps(run: RunState, r: Rng, n: number, base: 'common' | 'uncommon' | 'rare'): string[] {
   const out: string[] = [];
   for (let k = 0; k < n; k++) {
     const tier = rollTier(r, base);
-    const pool = run.poolFw.filter((id) => !run.firmware.includes(id) && !out.includes(id));
+    const pool = run.poolApps.filter((id) => !run.apps.includes(id) && !out.includes(id));
     if (!pool.length) break;
-    const t = pool.filter((id) => FIRMWARE[id].rarity === tier);
+    const t = pool.filter((id) => APPS[id].rarity === tier);
     out.push(r.pick(t.length ? t : pool));
   }
   return out;
 }
 
-export function addPart(run: RunState, part: string, up?: boolean) {
-  run.kit.push({ uid: run.nextUid++, part, up });
+export function addCard(run: RunState, id: string, up?: boolean) {
+  run.kit.push({ uid: run.nextUid++, id, up });
 }
 
-export function takeRewardPart(run: RunState, part: string | null) {
+export function takeRewardCard(run: RunState, id: string | null) {
   if (!run.reward || run.reward.picked) return;
-  if (part && run.reward.parts.includes(part)) addPart(run, part);
-  else if (!part && run.reward.parts.length) run.quartz += 5; // skip bonus
+  if (id && run.reward.cards.includes(id)) addCard(run, id);
+  else if (!id && run.reward.cards.length) run.quartz += 5; // skip bonus
   run.reward.picked = true;
 }
 
-/** Install firmware. If slots are full, replaceIdx names the firmware to scrap. Returns false if impossible. */
-export function installFirmware(run: RunState, id: string, replaceIdx?: number): boolean {
-  if (run.firmware.includes(id)) return false;
-  if (run.firmware.length >= run.fwSlots) {
-    if (replaceIdx === undefined || replaceIdx < 0 || replaceIdx >= run.firmware.length) return false;
-    run.firmware.splice(replaceIdx, 1);
+/** Install an app. If storage is full, replaceIdx names the app to delete. Returns false if impossible. */
+export function installApp(run: RunState, id: string, replaceIdx?: number): boolean {
+  if (run.apps.includes(id)) return false;
+  if (run.apps.length >= run.appSlots) {
+    if (replaceIdx === undefined || replaceIdx < 0 || replaceIdx >= run.apps.length) return false;
+    uninstall(run, run.apps[replaceIdx]);
   }
-  run.firmware.push(id);
+  run.apps.push(id);
+  if (id === 'vitals') { run.maxHp += 5; run.hp += 5; }
   return true;
 }
 
-export function takeRewardFirmware(run: RunState, id: string | null, replaceIdx?: number): boolean {
+function uninstall(run: RunState, id: string) {
+  run.apps = run.apps.filter((a) => a !== id);
+  if (id === 'vitals') { run.maxHp -= 5; run.hp = Math.max(1, Math.min(run.hp, run.maxHp)); }
+}
+
+export function takeRewardApp(run: RunState, id: string | null, replaceIdx?: number): boolean {
   if (!run.reward || run.reward.picked) return false;
   if (id) {
-    if (!run.reward.firmware.includes(id)) return false;
-    if (!installFirmware(run, id, replaceIdx)) return false;
+    if (!run.reward.apps.includes(id)) return false;
+    if (!installApp(run, id, replaceIdx)) return false;
   } else run.quartz += 10;
   run.reward.picked = true;
   return true;
 }
 
 export function advance(run: RunState) {
-  run.job = undefined;
-  run.pendingDistrict = undefined;
+  run.cave = undefined;
+  run.pending = undefined;
   run.step++;
   if (run.step >= plan(run).length) {
     if (run.stratum === CORE && !run.endless) {
@@ -421,7 +370,6 @@ export function continueEndless(run: RunState) {
   run.endless = true;
   run.stratum = CORE + 1;
   run.step = 0;
-  run.rep = Math.max(run.rep, 1);
   enterStep(run);
 }
 
@@ -429,26 +377,32 @@ export function continueEndless(run: RunState) {
 
 function priceMod(run: RunState): number {
   let m = 1;
-  if (run.firmware.includes('coupon')) m *= 0.75;
+  if (run.apps.includes('loyalty')) m *= 0.75;
   if (run.patch >= 3) m *= 1.2;
   return m;
 }
 
-function openShop(run: RunState, r: Rng) {
+function stock(run: RunState, r: Rng): ShopItem[] {
   const m = priceMod(run);
   const items: ShopItem[] = [];
   const ex: string[] = [];
   for (let k = 0; k < 3; k++) {
-    const id = rollPart(run, r, rollTier(r, run.stratum >= 2 ? 'uncommon' : 'common'), ex);
+    const id = rollCard(run, r, rollTier(r, run.stratum >= 2 ? 'uncommon' : 'common'), ex);
     ex.push(id);
-    items.push({ kind: 'part', id, price: Math.round(RARITY_PRICE[PARTS[id].rarity] * m) });
+    items.push({ kind: 'card', id, price: Math.round(RARITY_PRICE[CARDS[id].rarity] * m) });
   }
-  for (const id of rollFirmware(run, r, 2, 'common')) items.push({ kind: 'firmware', id, price: Math.round(FW_PRICE[FIRMWARE[id].rarity] * m) });
+  for (const id of rollApps(run, r, 2, 'common')) items.push({ kind: 'app', id, price: Math.round(APP_PRICE[APPS[id].rarity] * m) });
+  return items;
+}
+
+function openShop(run: RunState, r: Rng) {
+  const m = priceMod(run);
   run.shop = {
-    items,
+    items: stock(run, r),
     rerollCost: Math.round(5 * m),
     removeCost: Math.round((20 + 10 * run.removals) * m),
     upgradeCost: Math.round(25 * m),
+    mealCost: Math.round(12 * m),
   };
   run.phase = 'shop';
 }
@@ -456,8 +410,8 @@ function openShop(run: RunState, r: Rng) {
 export function shopBuy(run: RunState, i: number, replaceIdx?: number): boolean {
   const it = run.shop?.items[i];
   if (!it || it.sold || run.quartz < it.price) return false;
-  if (it.kind === 'part') addPart(run, it.id);
-  else if (!installFirmware(run, it.id, replaceIdx)) return false;
+  if (it.kind === 'card') addCard(run, it.id);
+  else if (!installApp(run, it.id, replaceIdx)) return false;
   run.quartz -= it.price;
   it.sold = true;
   return true;
@@ -468,17 +422,7 @@ export function shopReroll(run: RunState): boolean {
   if (!s || run.quartz < s.rerollCost) return false;
   run.quartz -= s.rerollCost;
   const r = rngOf(run);
-  const m = priceMod(run);
-  const keepFw = s.items.filter((it) => it.kind === 'firmware');
-  const ex: string[] = [];
-  const parts: ShopItem[] = [];
-  for (let k = 0; k < 3; k++) {
-    const id = rollPart(run, r, rollTier(r, run.stratum >= 2 ? 'uncommon' : 'common'), ex);
-    ex.push(id);
-    parts.push({ kind: 'part', id, price: Math.round(RARITY_PRICE[PARTS[id].rarity] * m) });
-  }
-  const fw = rollFirmware(run, r, 2, 'common').map((id) => ({ kind: 'firmware' as const, id, price: Math.round(FW_PRICE[FIRMWARE[id].rarity] * m) }));
-  s.items = [...parts, ...(fw.length ? fw : keepFw)];
+  s.items = stock(run, r);
   s.rerollCost += 2;
   commit(run, r);
   return true;
@@ -506,15 +450,26 @@ export function shopUpgrade(run: RunState, uid: number): boolean {
   return true;
 }
 
+export const MEAL_HEAL = 7;
+export function shopMeal(run: RunState): boolean {
+  const s = run.shop;
+  if (!s || s.ate || run.quartz < s.mealCost || run.hp >= run.maxHp) return false;
+  run.quartz -= s.mealCost;
+  run.hp = Math.min(run.maxHp, run.hp + MEAL_HEAL);
+  s.ate = true;
+  return true;
+}
+
 export function leaveNode(run: RunState) {
   advance(run);
 }
 
 // ---------------- Hot Spring ----------------
 
+export const SPRING_HEAL = 9;
 export function springRest(run: RunState) {
   if (run.phase !== 'spring' || run.springDone) return;
-  run.rep = Math.min(run.maxRep, run.rep + 1);
+  run.hp = Math.min(run.maxHp, run.hp + SPRING_HEAL);
   run.springDone = true;
 }
 
@@ -527,7 +482,7 @@ export function springUpgrade(run: RunState, uid: number): boolean {
   return true;
 }
 
-// ---------------- Events ----------------
+// ---------------- Encounters ----------------
 
 function openEvent(run: RunState, r: Rng) {
   const seen = Object.keys(run.flags).filter((k) => k.startsWith('ev:')).map((k) => k.slice(3));
@@ -543,16 +498,16 @@ export function eventApi(run: RunState, r: Rng): EventApi {
   return {
     quartz: () => run.quartz,
     addQuartz: (n) => { run.quartz = Math.max(0, run.quartz + n); },
-    addPart: (id, up) => addPart(run, id, up),
-    randomPart: (rarity = 'common') => rollPart(run, r, rarity),
+    addCard: (id, up) => addCard(run, id, up),
+    randomCard: (rarity = 'common') => rollCard(run, r, rarity),
     removeRandom: () => {
       if (run.kit.length <= 5) return null;
       const i = r.int(0, run.kit.length - 1);
       const [c] = run.kit.splice(i, 1);
-      return PARTS[c.part].name;
+      return CARDS[c.id].name;
     },
-    removePart: (id) => {
-      const i = run.kit.findIndex((c) => c.part === id);
+    removeCard: (id) => {
+      const i = run.kit.findIndex((c) => c.id === id);
       if (i < 0) return false;
       run.kit.splice(i, 1);
       return true;
@@ -561,28 +516,29 @@ export function eventApi(run: RunState, r: Rng): EventApi {
       const c = r.shuffle(run.kit.filter((k) => !k.up))[0];
       if (!c) return null;
       c.up = true;
-      return PARTS[c.part].name;
+      return CARDS[c.id].name;
     },
-    addRandomFirmware: (rarity = 'common') => {
-      if (run.firmware.length >= run.fwSlots) {
+    addRandomApp: (rarity = 'common') => {
+      if (run.apps.length >= run.appSlots) {
         run.quartz += 20;
         return null;
       }
-      const [id] = rollFirmware(run, r, 1, rarity);
+      const [id] = rollApps(run, r, 1, rarity);
       if (!id) return null;
-      run.firmware.push(id);
-      return FIRMWARE[id].name;
+      installApp(run, id);
+      return APPS[id].name;
     },
-    rep: (n) => {
-      run.rep = Math.min(run.maxRep, run.rep + n);
+    heal: (n) => {
+      run.hp = Math.min(run.maxHp, run.hp + n);
+      if (run.hp <= 0) { run.hp = 0; run.cause = 'a bad decision'; }
     },
-    repNow: () => run.rep,
-    maxRep: (n) => {
-      run.maxRep += n;
-      run.rep += n;
+    hp: () => run.hp,
+    maxHp: (n) => {
+      run.maxHp = Math.max(1, run.maxHp + n);
+      run.hp = Math.max(1, Math.min(run.maxHp, run.hp + Math.max(0, n)));
     },
     chance: (p) => r.chance(p),
-    kitHas: (id) => run.kit.some((c) => c.part === id),
+    kitHas: (id) => run.kit.some((c) => c.id === id),
     flag: (name, v) => {
       if (v !== undefined) run.flags[name] = v;
       return run.flags[name] ?? 0;
@@ -602,7 +558,7 @@ export function resolveEvent(run: RunState, choice: number): string | null {
   const text = ch.run(api);
   run.event.resolved = text;
   commit(run, r);
-  if (run.rep <= 0) run.phase = 'over';
+  if (run.hp <= 0) run.phase = 'over';
   return text;
 }
 
@@ -611,12 +567,13 @@ export function eventChoiceAvailable(run: RunState, choice: number): boolean {
   const ch = EVENT_BY_ID[run.event.id].choices[choice];
   if (!ch) return false;
   if (!ch.can) return true;
-  // availability checks are read-only; use a throwaway rng
   return ch.can(eventApi(run, new Rng(1)));
 }
 
-export function kitCounts(kit: CardInst[]): [string, number][] {
-  const m = new Map<string, number>();
-  for (const c of kit) m.set(c.part + (c.up ? '+' : ''), (m.get(c.part + (c.up ? '+' : '')) ?? 0) + 1);
-  return [...m.entries()];
+/** One number for leaderboards and the daily: depth first, then how thoroughly you explored. */
+export function runScore(run: RunState): number {
+  const cleared = run.phase === 'victory' || run.endless ? CORE + 1 + Math.max(0, run.stratum - CORE - 1) : run.stratum;
+  return cleared * 500 + run.stats.caves * 60 + run.stats.kills * 12 + run.stats.relays * 15 + run.lore.length * 25 + run.photos.length * 20 + run.stats.quartz;
 }
+
+export type { CaveEvent };

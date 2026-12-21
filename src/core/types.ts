@@ -1,104 +1,121 @@
 // Shared game-state types. Everything here is plain JSON so it can be saved/resumed verbatim.
 
 export type Terrain = 'floor' | 'rock' | 'crystal' | 'vent';
-export type ItemKind = 'cache' | 'geode' | 'junk';
+export type Poi = 'cache' | 'geode' | 'packet' | 'spring' | 'local';
 
 export interface Cell {
   t: Terrain;
-  /** ever had signal — revealed permanently */
-  ex: boolean;
+  /** revealed by your light at some point */
+  seen: boolean;
+  /** static moss: costs 2 Steps to enter and muffles signal */
   moss?: boolean;
-  item?: ItemKind;
-  /** vent capped by a geothermal tap */
-  capped?: boolean;
-}
-
-export interface Sub {
-  id: string; // subscriber def id
-  cell: number;
-  /** consecutive pings served (for loyalty) */
-  streak: number;
-  /** total KB this subscriber paid this job (for flavor/inspect) */
-  paid: number;
+  poi?: Poi;
 }
 
 export interface CardInst {
   uid: number;
-  part: string;
-  up?: boolean; // upgraded
-}
-
-export interface Placed {
-  uid: number; // same uid as the card that placed it
-  part: string;
-  up?: boolean;
-  cell: number;
-  /** pings this part has been on the board */
-  age: number;
-  /** ping index when placed */
-  bornPing: number;
-}
-
-export type Phase = 'plan' | 'done';
-
-export interface JobMod {
   id: string;
+  up?: boolean;
 }
 
-export interface DeadZone {
+export interface Mob {
+  uid: number;
+  id: string; // creature def id
   cell: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  awake: boolean;
+  stun: number;
+  poison: number;
+  docile: number;
+  /** behaviour counter (boss cycles) */
+  cd: number;
+  /** already photographed this cave */
+  snapped?: boolean;
 }
 
-export interface JobState {
+export type DeployKind = 'hotspot' | 'decoy' | 'snare' | 'spore';
+
+export interface Deploy {
+  uid: number;
+  kind: DeployKind;
+  cell: number;
+  life: number;
+  /** hotspot power / snare damage / spore poison */
+  v: number;
+}
+
+export interface Relay {
+  cell: number;
+  on: boolean;
+}
+
+export type CavePhase = 'play' | 'won' | 'dead';
+
+export interface CaveState {
   name: string;
   stratum: number;
-  boss?: string; // boss id
-  quirk?: string; // district quirk id
+  boss?: string;
+  quirk?: string;
+  /** difficulty index of this cave within the run */
+  depth: number;
   w: number;
   h: number;
   cells: Cell[];
-  uplink: number;
-  uplinkPower: number;
-  subs: Sub[];
-  placed: Placed[];
-  dead: number[]; // dead-zone cells
-  ping: number; // pings already performed
-  pings: number; // total pings
-  demand: number;
-  total: number;
-  power: number;
-  maxPower: number;
+  start: number;
+  exit: number;
+  relays: Relay[];
+  /** dead air: cells where no signal carries */
+  dead: number[];
+  mobs: Mob[];
+  deploys: Deploy[];
+  pos: number;
+  hp: number;
+  maxHp: number;
+  block: number;
+  energy: number;
+  maxEnergy: number;
+  steps: number;
+  maxSteps: number;
+  light: number;
+  darkTurns: number;
+  turn: number;
   handSize: number;
   hand: CardInst[];
   draw: CardInst[];
   discard: CardInst[];
   exhausted: CardInst[];
-  reboots: number;
-  overclock: number; // +power to all tx for the coming ping
-  history: number[]; // score per ping
-  phase: Phase;
-  cleared: boolean;
-  /** quartz found during the job (caches, geodes, junk) */
+  /** bonus Bars for the rest of this turn (Crystal Lens) */
+  boost: number;
+  /** bonus Energy / cards waiting for next turn (Battery Pack) */
+  nextEnergy: number;
+  nextDraw: number;
+  /** per-turn / per-cave trackers used by apps */
+  hitThisTurn: boolean;
+  techThisTurn: number;
+  kills: number;
+  stepsTaken: number;
+  nextUid: number;
+  phase: CavePhase;
+  /** quartz picked up in this cave (caches, geodes, samples, photos) */
   found: number;
-  /** lore ids collected this job */
+  /** lore ids collected this cave */
   lore: string[];
-  /** cumulative ping count of the run when the job started (for scaling firmware) */
-  runPingsBefore: number;
-  /** placements made this ping (for Audit boss) */
-  placedThisPing: number;
-  bankedPower: number;
+  /** set when Cloud Backup saved you in this cave */
+  backupUsed?: boolean;
 }
 
-export type StepKind = 'job' | 'inter' | 'bazaar' | 'boss';
+export type StepKind = 'cave' | 'inter' | 'bazaar' | 'boss';
 
-export interface DistrictOption {
-  kind: 'district';
+export interface CaveOption {
+  kind: 'cave';
   name: string;
   quirk?: string;
   seed: number;
   bonusQuartz: number;
   rewardTier: 'common' | 'uncommon' | 'rare';
-  rewardKind: 'part' | 'firmware';
+  rewardKind: 'card' | 'app';
 }
 
 export interface NodeOption {
@@ -106,10 +123,10 @@ export interface NodeOption {
   seed: number;
 }
 
-export type RouteOption = DistrictOption | NodeOption;
+export type RouteOption = CaveOption | NodeOption;
 
 export interface ShopItem {
-  kind: 'part' | 'firmware';
+  kind: 'card' | 'app';
   id: string;
   price: number;
   sold?: boolean;
@@ -120,17 +137,18 @@ export interface ShopState {
   rerollCost: number;
   removeCost: number;
   upgradeCost: number;
+  mealCost: number;
   removed?: boolean;
+  ate?: boolean;
 }
 
 export interface RewardState {
-  parts: string[];
-  firmware: string[];
+  cards: string[];
+  apps: string[];
   quartz: number;
   breakdown: [string, number][];
   picked?: boolean;
   isBoss: boolean;
-  cleared: boolean;
 }
 
 export interface EventState {
@@ -138,15 +156,17 @@ export interface EventState {
   resolved?: string; // result text
 }
 
-export type RunPhase = 'route' | 'job' | 'reward' | 'shop' | 'event' | 'spring' | 'over' | 'victory';
+export type RunPhase = 'route' | 'cave' | 'reward' | 'shop' | 'event' | 'spring' | 'over' | 'victory';
 
 export interface RunStats {
-  jobsCleared: number;
-  bestPing: number;
-  totalData: number;
-  pings: number;
-  fullBars: number;
-  placed: number;
+  caves: number;
+  kills: number;
+  relays: number;
+  steps: number;
+  quartz: number;
+  photos: number;
+  damage: number;
+  bestHit: number;
   startedAt: number;
 }
 
@@ -154,23 +174,23 @@ export interface RunState {
   v: number;
   seed: number;
   rng: number;
-  tech: string;
+  explorer: string;
   patch: number;
   daily?: string;
   endless: boolean;
   stratum: number;
   step: number;
-  rep: number;
-  maxRep: number;
+  hp: number;
+  maxHp: number;
   quartz: number;
   kit: CardInst[];
   nextUid: number;
-  firmware: string[];
-  fwSlots: number;
+  apps: string[];
+  appSlots: number;
   phase: RunPhase;
   options: RouteOption[];
-  job?: JobState;
-  pendingDistrict?: DistrictOption;
+  cave?: CaveState;
+  pending?: CaveOption;
   reward?: RewardState;
   shop?: ShopState;
   event?: EventState;
@@ -178,35 +198,37 @@ export interface RunState {
   stats: RunStats;
   lore: string[];
   loreSeen: string[];
-  poolParts: string[];
-  poolFw: string[];
+  /** creature ids photographed this run (field guide) */
+  photos: string[];
+  poolCards: string[];
+  poolApps: string[];
   removals: number;
-  /** total jobs started (difficulty index) */
-  jobIndex: number;
-  /** event flags */
+  /** caves started (difficulty index) */
+  caveIndex: number;
   flags: Record<string, number>;
+  /** what ended the run, for the game-over screen */
+  cause?: string;
   /** set when the run is finished and results reported to the profile */
   reported?: boolean;
 }
 
 export interface Profile {
   v: number;
-  unlockedTechs: string[];
-  unlockedParts: string[];
-  unlockedFirmware: string[];
+  explorers: string[];
+  cards: string[]; // unlocked locked-cards
+  apps: string[]; // unlocked locked-apps
   lore: string[];
-  maxPatch: number; // highest patch level unlocked
+  /** creatures documented in the field guide */
+  guide: string[];
+  maxPatch: number;
   wins: number;
   runs: number;
-  deepest: number; // deepest stratum reached (0-based)
-  bestPing: number;
-  bestRunData: number;
-  techWins: Record<string, number>;
+  deepest: number; // strata cleared in the best run
+  bestScore: number;
+  explorerWins: Record<string, number>;
   dailyBest: Record<string, number>;
   tutorialDone: boolean;
   introSeen: boolean;
   full: boolean; // full-game entitlement
-  settings: { music: number; sfx: number; haptics: boolean; reduceMotion: boolean; fastPing: boolean };
-  seenFirmware: string[];
-  seenParts: string[];
+  settings: { music: number; sfx: number; haptics: boolean; reduceMotion: boolean; fast: boolean };
 }

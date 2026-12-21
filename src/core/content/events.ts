@@ -1,17 +1,18 @@
-// Forum threads: small narrative choices between jobs. Effects run through EventApi (implemented in run.ts).
+// Encounters: the people of the Moho, met between caves. Effects run through EventApi (implemented in run.ts).
 
 export interface EventApi {
   quartz(): number;
   addQuartz(n: number): void;
-  addPart(id: string, up?: boolean): void;
-  randomPart(rarity?: 'common' | 'uncommon' | 'rare'): string;
-  removeRandom(): string | null; // returns part name
-  removePart(id: string): boolean;
+  addCard(id: string, up?: boolean): void;
+  randomCard(rarity?: 'common' | 'uncommon' | 'rare'): string;
+  removeRandom(): string | null; // returns card name
+  removeCard(id: string): boolean;
   upgradeRandom(): string | null;
-  addRandomFirmware(rarity?: 'common' | 'uncommon' | 'rare'): string | null;
-  rep(n: number): void;
-  repNow(): number;
-  maxRep(n: number): void;
+  addRandomApp(rarity?: 'common' | 'uncommon' | 'rare'): string | null;
+  /** heal (or, negative, hurt) */
+  heal(n: number): void;
+  hp(): number;
+  maxHp(n: number): void;
   chance(p: number): boolean;
   kitHas(id: string): boolean;
   flag(name: string, v?: number): number;
@@ -21,7 +22,7 @@ export interface EventApi {
 export interface EventChoice {
   label: string;
   hint?: string;
-  /** returns false/undefined if unavailable */
+  /** returns false if unavailable */
   can?: (a: EventApi) => boolean;
   run: (a: EventApi) => string;
 }
@@ -29,119 +30,128 @@ export interface EventChoice {
 export interface EventDef {
   id: string;
   title: string;
-  author: string;
+  /** who you are talking to */
+  who: string;
+  where: string;
   body: string;
   minStratum?: number;
   choices: EventChoice[];
 }
 
+import { CARDS } from './cards';
+const cardName = (id: string) => CARDS[id]?.name ?? id;
+
 export const EVENTS: EventDef[] = [
   {
-    id: 'selling', title: 'WTS: barely used router', author: 'u/bolt_from_the_blue',
-    body: 'found it in the Big Hole. still has the sticker. 20 quartz OBO. no lowballers i know what i have',
+    id: 'toll', title: 'The Toll Mole', who: 'Gatekeeper Prunt', where: 'a tunnel mouth',
+    body: 'A very small mole behind a very large desk blocks the tunnel. “Toll,” it says. “For the upkeep of the tunnel.” The tunnel is visibly not kept up.',
     choices: [
-      { label: 'Buy it (20◆)', hint: 'Add a Router+', can: (a) => a.quartz() >= 20, run: (a) => { a.addQuartz(-20); a.addPart('router', true); return 'It’s a Router+. The sticker says “Property of the Henderson residence.” Huh.'; } },
-      { label: 'Haggle (10◆)', hint: '50%: Router+ · 50%: blocked', can: (a) => a.quartz() >= 10, run: (a) => { if (a.chance(0.5)) { a.addQuartz(-10); a.addPart('router', true); return '“fine. FINE. enjoy ur router.”'; } return '“blocked. reported. muted. touch grass.” (There is no grass.)'; } },
-      { label: 'Scroll past', run: () => 'You scroll past. The thread gets 400 replies arguing about whether routers have feelings.' },
+      { label: 'Pay the toll', hint: '−10 Quartz. Get a receipt.', can: (a) => a.quartz() >= 10, run: (a) => { a.addQuartz(-10); const n = a.upgradeRandom(); return n ? `The receipt is beautifully engraved. Prunt also sharpens your ${n} “as a courtesy to payers.”` : 'The receipt is beautifully engraved. It is the nicest thing you own.'; } },
+      { label: 'Ask what the toll is for', hint: 'He may talk himself out of it.', run: (a) => { if (a.chance(0.5)) { a.addQuartz(6); return 'Prunt explains for forty minutes, realises nobody has ever paid, and gives you 6 Quartz as a refund for the inconvenience.'; } a.heal(-2); return 'Prunt explains for forty minutes. You lose the will to stand. −2 HP.'; } },
+      { label: 'Squeeze past', run: () => 'You squeeze past. Prunt writes something down. It feels like it will matter in a few thousand years.' },
     ],
   },
   {
-    id: 'password', title: 'found a sticky note??', author: 'u/curious_pebble',
-    body: 'it says “admin / admin” and it was stuck to a really old rock near the Ministry. is this important. should i eat it',
+    id: 'stew', title: 'The Long Table', who: 'Sporewright Hesk', where: 'the Commons kitchen',
+    body: 'The Commons eats together, always, at a table that curves out of sight. A place has been set for you. It has apparently been set for you for some time.',
+    minStratum: 1,
     choices: [
-      { label: 'Take the note', hint: 'Gain a random Firmware', run: (a) => { const n = a.addRandomFirmware('common'); return n ? `You log into something. You get ${n}. You feel like a hacker.` : 'You log in. There is nothing left to configure.'; } },
-      { label: 'Sell the password (+25◆)', run: (a) => { a.addQuartz(25); return 'A Ministry clerk buys it, files it, and loses it immediately.'; } },
+      { label: 'Sit and eat', hint: 'Heal 7.', run: (a) => { a.heal(7); return 'It is the best soup you have ever had. Nobody will tell you what is in it. Everyone is smiling.'; } },
+      { label: 'Add something to the pot', hint: 'Lose a random card. +4 max HP.', run: (a) => { const n = a.removeRandom(); if (!n) return 'You have nothing you can spare. They ladle you a bowl anyway.'; a.maxHp(4); return `Your ${n} goes into the pot. The Commons hums approvingly. You feel sturdier. +4 max HP.`; } },
+      { label: 'Decline politely', run: () => 'They pack you a lunch regardless. It is still warm three strata later.' },
     ],
   },
   {
-    id: 'grandma', title: 'my grandma needs help w/ wifi', author: 'u/gneiss_grandson',
-    body: 'she keeps asking “is the internet on.” she’s been asking since the Buffering. she has offered quartz. she has offered soup.',
+    id: 'permit', title: 'Form 27-B', who: 'Under-Clerk Scoria', where: 'a Ministry checkpoint',
+    body: '“Open flame below the twentieth kilometre requires a Lamp Permit.” The clerk slides a form across the basalt. It has more pages than your contract with the drilling company.',
+    minStratum: 2,
     choices: [
-      { label: 'Help her', hint: '+1 Reputation', run: (a) => { a.rep(1); return 'You turn her router off and on again. She cries. She tells everyone. Your reputation grows.'; } },
-      { label: 'Take the quartz (+15◆)', run: (a) => { a.addQuartz(15); return 'She pays in exact change, counted slowly, out loud.'; } },
-      { label: 'Take the soup', hint: 'Remove a random part', run: (a) => { const n = a.removeRandom(); return n ? `The soup is incredible. While you eat, a grandchild “borrows” your ${n}.` : 'The soup is incredible.'; } },
+      { label: 'Pay the expedited fee', hint: '−18 Quartz. A stamped phone.', can: (a) => a.quartz() >= 18, run: (a) => { a.addQuartz(-18); const n = a.addRandomApp('uncommon'); return n ? `The stamp is so official your phone installs something. You now have ${n}.` : 'The stamp is so official it comes with a 20 Quartz rebate. Your phone is full.'; } },
+      { label: 'Fill in the form', hint: 'It takes a toll. −3 HP. Upgrade a card.', run: (a) => { a.heal(-3); const n = a.upgradeRandom(); return n ? `Nine hours later you hold a Lamp Permit and a deep understanding of your ${n}.` : 'Nine hours later you hold a Lamp Permit. That is all you hold.'; } },
+      { label: 'Blow out the lamp and walk through', run: () => '“No flame, no permit,” Scoria admits, impressed. You relight it round the corner.' },
     ],
   },
   {
-    id: 'scrap', title: 'SCRAP GUILD CLEARANCE', author: 'Scrap Guild (verified)',
-    body: 'Everything must go! Dented antennas, haunted modems, one (1) Relay Tower slightly on fire.',
+    id: 'practice', title: 'Choir Practice', who: 'Cantor Ilm', where: 'a crystal loft',
+    body: 'Forty monks hold one note against a wall of quartz. The wall holds it back. Your phone, in your pocket, has gone warm.',
+    minStratum: 3,
     choices: [
-      { label: 'Dented Antenna (15◆)', can: (a) => a.quartz() >= 15, run: (a) => { a.addQuartz(-15); a.addPart('antenna'); return 'It points slightly left. So does everyone down here.'; } },
-      { label: 'Mystery box (25◆)', hint: 'A random uncommon part, upgraded', can: (a) => a.quartz() >= 25, run: (a) => { a.addQuartz(-25); const id = a.randomPart('uncommon'); a.addPart(id, true); return 'Inside: packing peanuts made of pumice, and a part that hums.'; } },
-      { label: 'Just browsing', run: () => 'A merchant follows you for three caverns.' },
+      { label: 'Join in', hint: 'Gain a Tuning Fork.', run: (a) => { a.addCard('tuningfork'); return 'You are flat. The Cantor hands you a fork, the way you would hand a child a smaller spoon.'; } },
+      { label: 'Just listen', hint: 'Heal 5.', run: (a) => { a.heal(5); return 'For a minute nothing hurts. The note goes on after you leave. It was going on before you came.'; } },
+      { label: 'Record it', hint: 'The Burrows would pay for this.', run: (a) => { if (a.chance(0.65)) { a.addQuartz(14); return 'A Burrows trader buys the recording for 14 Quartz. “My gran will lose her mind.”'; } a.heal(-3); return 'The note finds your phone’s speaker and comes back out. Loudly. −3 HP, and your ears ring in a key that does not exist.'; } },
     ],
   },
   {
-    id: 'meeting', title: 'Co-op meeting (ongoing)', author: 'Spore Co-op', minStratum: 1,
-    body: 'The Co-op invites the Technician to address meeting #88,105. Attendance is mandatory. Leaving is discouraged. Snacks are spores.',
+    id: 'museum', title: 'The Museum of Above', who: 'Curator Tallow', where: 'the Burrows',
+    body: 'Glass cases of things that fell down sinkholes. A traffic cone is labelled CROWN. A garden gnome is labelled SURFACE DWELLER (ADULT). The curator looks at you, then at the gnome.',
     choices: [
-      { label: 'Give a speech', hint: 'Add 2 Spore Repeaters', run: (a) => { a.addPart('spore'); a.addPart('spore'); return 'Standing ovation. They gift you two saplings. The meeting continues without you.'; } },
-      { label: 'Sneak out', hint: '60%: +20◆ (you take snacks) · 40%: −1 Reputation', run: (a) => { if (a.chance(0.6)) { a.addQuartz(20); return 'You escape with pockets full of spore snacks. They sell well.'; } a.rep(-1); return 'Caught. Motion to censure the Technician: carried.'; } },
+      { label: 'Correct the labels', hint: 'Paid consultancy.', run: (a) => { a.addQuartz(12); return 'You spend an hour relabelling. Tallow pays 12 Quartz and quietly keeps the gnome sign. “For attendance.”'; } },
+      { label: 'Donate a piece of kit', hint: 'Lose a random card. +22 Quartz.', run: (a) => { const n = a.removeRandom(); if (!n) return 'You cannot spare anything. Tallow sketches you instead.'; a.addQuartz(22); return `Your ${n} gets its own case and a plaque: TOOL (CEREMONIAL?). You get 22 Quartz.`; } },
+      { label: 'Stand very still in a case', run: () => 'You are briefly the most popular exhibit. Nobody pays you.' },
     ],
   },
   {
-    id: 'permit', title: 'NOTICE OF INSPECTION', author: 'Ministry of Heat', minStratum: 2,
-    body: 'Your Kit has been selected for random inspection. Please surrender one (1) item for review. It will be returned in 6–8 geological eras.',
+    id: 'tinker', title: 'Grint Fixes Things', who: 'Grint', where: 'a workbench in a wall',
+    body: '“Surface gear. Lovely. Wrong, obviously, but lovely.” A tinker with six pairs of spectacles is already holding something of yours.',
     choices: [
-      { label: 'Comply', hint: 'Remove a part, +1 max Reputation', run: (a) => { const n = a.removeRandom(); a.maxRep(1); return `They take your ${n ?? 'patience'}. You receive a commendation and a stamp.`; } },
-      { label: 'Bribe (30◆)', can: (a) => a.quartz() >= 30, run: (a) => { a.addQuartz(-30); a.upgradeRandom(); return 'The inspector “accidentally” upgrades one of your parts while not looking.'; } },
-      { label: 'Argue', hint: '−1 Reputation', run: (a) => { a.rep(-1); return 'You file a complaint. The complaint is filed. You are filed.'; } },
+      { label: 'Let Grint improve it', hint: 'Upgrade a card. Probably.', run: (a) => { if (a.chance(0.75)) { const n = a.upgradeRandom(); return n ? `Grint hands back your ${n}. It is better. It also hums.` : 'Grint finds nothing left to improve and is visibly hurt.'; } const n = a.removeRandom(); return n ? `There is a small bang. “Ah,” says Grint. Your ${n} is now two smaller, worse things.` : 'There is a small bang. Nothing of yours was in it.'; } },
+      { label: 'Pay for the careful service', hint: '−14 Quartz. Upgrade a card.', can: (a) => a.quartz() >= 14, run: (a) => { a.addQuartz(-14); const n = a.upgradeRandom(); return n ? `Grint puts on a seventh pair of spectacles. Your ${n} comes back perfect.` : 'Grint refunds you in advice.'; } },
+      { label: 'Take your things back', run: () => '“Suit yourself. It’s on upside down, by the way.” He does not say what.' },
     ],
   },
   {
-    id: 'choir', title: 'Choir seeks a tenor', author: 'Crystal Choir', minStratum: 3,
-    body: 'The Choir is short one voice since the Silence. Any voice will do. Even yours.',
+    id: 'shells', title: 'Find the Pebble', who: 'A grinning Skink', where: 'a market corner',
+    body: 'Three stalagmite cups, one pebble, very fast hands. “Ten in, twenty-five out. Surface eyes are good, yes? All that sun.”',
     choices: [
-      { label: 'Sing', hint: 'Add a Crystal Tuner+', run: (a) => { a.addPart('tuner', true); return 'You are terrible. The crystals love it. They give you a tuner as a gentle hint.'; } },
-      { label: 'Hum quietly', hint: 'Upgrade a random part', run: (a) => { const n = a.upgradeRandom(); return n ? `Your ${n} resonates and improves.` : 'Nothing happens, beautifully.'; } },
+      { label: 'Play', hint: '−10 Quartz. Maybe +25.', can: (a) => a.quartz() >= 10, run: (a) => { a.addQuartz(-10); if (a.chance(0.42)) { a.addQuartz(25); return 'You watch the pebble, not the hands. The Skink pays up, delighted. “Again?”'; } return 'It was under none of them. It is, you later find, in your boot.'; } },
+      { label: 'Watch someone else lose', run: (a) => { a.addQuartz(3); return 'You learn the trick. Someone tips you 3 Quartz for explaining it, then loses anyway.'; } },
     ],
   },
   {
-    id: 'influencer', title: 'collab?? 👀', author: 'u/stalagmite_stacy (2.1M)',
-    body: 'omg ur the surface technician!! do a collab with me. i will make u FAMOUS. u will also have to wear this hat',
+    id: 'child', title: 'Small and Lost', who: 'Pip (age: “nearly”)', where: 'a fork in the tunnel',
+    body: 'A Moho child, lamp-eyed and not at all frightened of you, is lost. “I was following a Skitterling. Are you from the ceiling?”',
     choices: [
-      { label: 'Collab', hint: '+35◆, add a Billboard', run: (a) => { a.addQuartz(35); a.addPart('billboard'); return 'The video gets 900k views. The hat gets its own fan club.'; } },
-      { label: 'Decline', hint: '+1 Reputation', run: (a) => { a.rep(1); return '“wow ok” — but the Choir respects your humility.'; } },
+      { label: 'Walk them home', hint: 'It is a long way. −3 HP. A grateful family.', run: (a) => { a.heal(-3); const n = a.addRandomApp('common'); return n ? `Pip’s parents insist. Somebody’s cousin “does phones.” You leave with ${n} and a jar of something pickled.` : 'Pip’s parents insist you take 20 Quartz and a jar of something pickled.'; } },
+      { label: 'Show them the way on your phone', hint: 'Faster.', run: (a) => { a.addQuartz(8); return 'Pip studies the map, says “that’s wrong, but I see what it meant,” and leaves you 8 Quartz and a drawing of yourself. You have too many legs.'; } },
     ],
   },
   {
-    id: 'cave-in', title: '⚠ CAVE-IN ON ROUTE 9', author: 'Moho Transit',
-    body: 'The usual tunnel is blocked. Detours available: one dark, one very dark.',
+    id: 'crate', title: 'Something Fell', who: 'nobody', where: 'under a sinkhole',
+    body: 'A shipping crate from the surface, split at one corner, lies in a pool of grey daylight that has come a very long way. Something inside is moving. Or settling.',
     choices: [
-      { label: 'Dig through', hint: 'Add a Drill+, −1 Reputation (you’re late)', run: (a) => { a.addPart('drill', true); a.rep(-1); return 'You dig a beautiful tunnel. You are four hours late. People notice.'; } },
-      { label: 'Take the dark way', hint: '50%: find 30◆ · 50%: nothing', run: (a) => { if (a.chance(0.5)) { a.addQuartz(30); return 'You trip over a geode. A big one.'; } return 'It is dark. Then it is less dark. Nothing else happens.'; } },
+      { label: 'Open it', hint: 'Could be anything.', run: (a) => { if (a.chance(0.6)) { const id = a.randomCard('uncommon'); a.addCard(id); return `Packing foam, a manual in nine languages, and a ${cardName(id)}. You take the ${cardName(id)}.`; } a.heal(-4); return 'A Ceiling Lurker had moved in. It objects. −4 HP.'; } },
+      { label: 'Salvage the outside', hint: '+7 Quartz.', run: (a) => { a.addQuartz(7); return 'The Burrows pay 7 Quartz for the planks. Surface wood is “vintage.”'; } },
+      { label: 'Stand in the daylight for a minute', hint: 'Heal 3.', run: (a) => { a.heal(3); return 'It is barely light at all. It helps anyway.'; } },
     ],
   },
   {
-    id: 'outage-map', title: 'crowd-sourced outage map', author: 'u/signal_seeker',
-    body: 'made a map of every dead zone in the Moho. it took 3 years. it’s mostly black. anyway here it is for 10 quartz',
+    id: 'shrine', title: 'The Charging Shrine', who: 'Acolyte Sard', where: 'a quartz alcove',
+    body: 'A slab of crystal, worn smooth by ten thousand years of people setting things down on it. An acolyte gestures: your phone, please. It is at 4%. It has been at 4% since you fell.',
+    minStratum: 1,
     choices: [
-      { label: 'Buy it (10◆)', hint: 'Add a Survey Drone+', can: (a) => a.quartz() >= 10, run: (a) => { a.addQuartz(-10); a.addPart('drone', true); return 'The map comes with a drone. The drone comes with opinions.'; } },
-      { label: 'Upvote and move on', run: () => 'You upvote. They cry with joy. It’s the first upvote in three years.' },
+      { label: 'Set it down', hint: '−8 Quartz offering. A Tech card.', can: (a) => a.quartz() >= 8, run: (a) => { a.addQuartz(-8); const id = a.chance(0.5) ? 'firewall' : a.chance(0.5) ? 'ping' : 'zap'; a.addCard(id, true); return `It charges to 100% in one breath and comes back with ${cardName(id)}+ on the home screen. Sard bows to the phone, not to you.`; } },
+      { label: 'Set yourself down', hint: 'Heal 4.', run: (a) => { a.heal(4); return 'You sit on the slab. Sard is scandalised. Your knees feel wonderful.'; } },
+      { label: 'Keep walking', run: () => '4%. It will be fine. It is always, somehow, fine.' },
     ],
   },
   {
-    id: 'trade', title: 'trade? ur junk for my junk', author: 'u/rivet_rights',
-    body: 'i’ll take any part off your hands for something random from my bag. no refunds. bag smells.',
+    id: 'census', title: 'The Census', who: 'Enumerator Flint', where: 'a Ministry corridor',
+    body: '“Category?” The enumerator’s form offers three boxes: ROCK, RESIDENT, OTHER (PLEASE DO NOT).',
+    minStratum: 2,
     choices: [
-      { label: 'Trade a starter part', hint: 'Lose a Router, gain a random uncommon part', can: (a) => a.kitHas('router'), run: (a) => { a.removePart('router'); const id = a.randomPart('uncommon'); a.addPart(id); return 'The bag does smell. The part inside is pretty good, though.'; } },
-      { label: 'No thanks', run: () => '“ur loss.” It might be.' },
+      { label: 'Tick OTHER', hint: 'Honesty has a fee. −8 Quartz, +3 max HP.', can: (a) => a.quartz() >= 8, run: (a) => { a.addQuartz(-8); a.maxHp(3); return 'Flint sighs, charges the Other Fee, and issues you a ration card. You eat properly for the first time in days. +3 max HP.'; } },
+      { label: 'Tick ROCK', hint: 'Rocks pay no tax.', run: (a) => { if (a.chance(0.5)) { a.addQuartz(15); return 'Flint taps you, listens, and nods. Rocks are owed a 15 Quartz mineral rebate. You say nothing, as a rock would.'; } a.heal(-3); return 'Flint taps you with the assay hammer to confirm. −3 HP. “Soft rock,” he writes.'; } },
+      { label: 'Tick RESIDENT', run: () => 'You are now registered to vote in the Commons and liable for jury duty in the Burrows. Nothing else changes yet.' },
     ],
   },
   {
-    id: 'hotspring-ad', title: 'Spa day at the Vents', author: 'Sponsored',
-    body: 'Technicians! Unwind in our geothermal pools. Today only: soak AND tune-up, 30 quartz.',
+    id: 'pool', title: 'The Still Pool', who: 'your reflection', where: 'a side chamber',
+    body: 'Black water, perfectly flat. Your lamp shows your reflection, and behind it, deeper, a second light that is not yours. Your phone buzzes once: UPDATE AVAILABLE.',
+    minStratum: 1,
     choices: [
-      { label: 'Book it (30◆)', hint: '+1 Reputation and upgrade a part', can: (a) => a.quartz() >= 30, run: (a) => { a.addQuartz(-30); a.rep(1); const n = a.upgradeRandom(); return `You emerge refreshed. Your ${n ?? 'soul'} has been tuned.`; } },
-      { label: 'Not today', run: () => 'Tomorrow it will also be “today only.”' },
-    ],
-  },
-  {
-    id: 'ghost', title: 'haunted modem??', author: 'u/dial_up_dad',
-    body: 'found an old modem in a cache. when i plug it in it screams. like EEEE-OOOO-KSHHHHH. is it possessed',
-    choices: [
-      { label: 'Take the modem', hint: 'Gain a rare Firmware, −1 Reputation', run: (a) => { const n = a.addRandomFirmware('rare'); a.rep(-1); return n ? `The scream resolves into a handshake. You gain ${n}. Everyone in the cavern heard the scream.` : 'It screams. That’s all it does.'; } },
-      { label: 'Tell them it’s normal', hint: '+10◆ tip', run: (a) => { a.addQuartz(10); return '“that’s just how they talked back then.” They tip you for the reassurance.'; } },
+      { label: 'Accept the update', hint: '−3 max HP. A rare App.', run: (a) => { a.maxHp(-3); const n = a.addRandomApp('rare'); return n ? `The water climbs your arm and lets go. Something of yours stays in the pool. Your phone has ${n} now.` : 'The water climbs your arm and lets go. Your phone is full; it leaves 20 Quartz on the bank instead.'; } },
+      { label: 'Drink', hint: 'Heal 6.', run: (a) => { a.heal(6); return 'Cold, mineral, clean. The second light dims, as if disappointed.'; } },
+      { label: 'Back out slowly', run: () => 'Your reflection waits a moment longer than you do.' },
     ],
   },
 ];

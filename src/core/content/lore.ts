@@ -1,56 +1,52 @@
-// Lore packets: recovered data found in caches across the Moho. Together they tell the story of the Signal.
+// Data packets recovered below. Together they explain who the Mohofolk are, and why your phone works down here.
 
 export interface LoreDef {
   id: string;
   stratum: number;
-  kind: 'forum' | 'chat' | 'memo' | 'ad' | 'hymn' | 'log' | 'ticket';
+  kind: 'log' | 'post' | 'memo' | 'ad' | 'hymn' | 'sign' | 'record';
   title: string;
   from: string;
   body: string;
 }
 
 export const LORE: LoreDef[] = [
-  // I — Junkmarket
-  { id: 'j1', stratum: 0, kind: 'log', title: 'Technician log, day 1', from: 'you', body: 'Fell through a sinkhole on the Henderson install. Phone shows one network: MOHO_PUBLIC. No password. Five bars. Five. Bars. Something is very wrong down here.' },
-  { id: 'j2', stratum: 0, kind: 'forum', title: 'SURFACE GUY SPOTTED???', from: 'u/tinroof_tilly', body: 'big pink thing with a LANYARD walked into the swap meet asking where the “main office” is. lanyard says CERTIFIED. my grandma fainted. is this the Prophecy or just a tourist' },
-  { id: 'j3', stratum: 0, kind: 'ad', title: 'GRAVEL-COLA™', from: 'Sponsored', body: 'Now with 40% more gravel! Gravel-Cola: the only beverage that is also a building material. Ask about our Wi-Fi Combo Meal.' },
-  { id: 'j4', stratum: 0, kind: 'chat', title: '#scrap-guild-general', from: 'Scrap Guild', body: 'BOLT: another satellite dish came down the Big Hole\nRIVET: keep it. we can sell it to the Choir\nBOLT: they say dishes are “spiritually loud”\nRIVET: then charge double' },
-  { id: 'j5', stratum: 0, kind: 'memo', title: 'Re: The Buffering', from: 'Scrap Guild Council', body: 'Signal strength in the Junkmarket is down 30% this cycle. Elders blame the surface. Children blame the elders. Everyone blames the router. Recommend: blame the router, it can’t argue.' },
-  { id: 'j6', stratum: 0, kind: 'forum', title: 'why is the surface wifi so bad', from: 'u/curious_pebble', body: 'genuine question. we get junk from up there all the time and every phone says “1 bar.” how do they live like that. do they even have rivers of signal like us or do they just… wait?' },
-  // II — Mycelium
-  { id: 'm1', stratum: 1, kind: 'memo', title: 'Minutes, meeting #88,104', from: 'Spore Co-op', body: 'Motion to end the meeting: tabled. Motion to discuss the motion: carried. The Co-op notes the hyphae are “listening very hard” to something below the Ministry. Nobody seconds the motion to find out what.' },
-  { id: 'm2', stratum: 1, kind: 'hymn', title: 'Spore Lullaby', from: 'traditional', body: 'Hush now, little spore, the Signal hums below,\nIt fed your mother’s mother when the first roots learned to grow.\nIf ever it goes quiet, if ever it goes still,\nA stranger from the Up will come, and fix it — so they will.' },
-  { id: 'm3', stratum: 1, kind: 'chat', title: 'DM: Ulm → Basalta', from: 'Sporewright Ulm', body: 'ULM: the hyphae picked up a pattern in the Signal\nBASALTA: a pattern?\nULM: it repeats every 9,873 years\nBASALTA: that’s a long time for a song\nULM: I don’t think it’s a song. I think it’s a keep-alive.' },
-  { id: 'm4', stratum: 1, kind: 'forum', title: 'my repeater is sentient now?', from: 'u/morel_of_the_story', body: 'grew a spore repeater for my burrow. it now refuses to connect to my neighbor because “he knows what he did.” how do i factory reset a mushroom' },
-  { id: 'm5', stratum: 1, kind: 'ad', title: 'MYCO-MESH™', from: 'Sponsored', body: 'Why buy a router when you can grow one? Myco-Mesh: organic, free-range, gluten-free networking. Side effects may include spores.' },
-  { id: 'm6', stratum: 1, kind: 'log', title: 'Technician log, day 9', from: 'you', body: 'The Mohofolk built every city along the Signal like surface towns along rivers. Strongest near the vents, weakest at the edges. Nobody here has ever set up a network. They just… found one. Who installed it?' },
-  // III — Magma Ministry
-  { id: 'g1', stratum: 2, kind: 'memo', title: 'FORM 27-B (Digital)', from: 'Ministry of Heat', body: 'To request Wi-Fi, complete Form 27-B. Form 27-B is available online. To get online, request Wi-Fi. The Ministry thanks you for your patience.' },
-  { id: 'g2', stratum: 2, kind: 'memo', title: 'CLASSIFIED: Root Access', from: 'Office of the Deputy Clerk', body: 'The Ministry holds no admin credentials for the Signal. The Ministry has never held admin credentials for the Signal. The Ministry has been pretending to hold admin credentials for 3,200 years. This memo will self-file.' },
-  { id: 'g3', stratum: 2, kind: 'chat', title: '#ministry-it', from: 'Ministry IT', body: 'CLERK_44: who is the network admin\nCLERK_12: you are\nCLERK_44: i thought YOU were\nCLERK_12: i thought the Choir was\nCLERK_44: the Choir thinks it’s God\nCLERK_12: so… nobody?' },
-  { id: 'g4', stratum: 2, kind: 'ad', title: 'Lava Java Rewards', from: 'Sponsored', body: 'Buy 9 Magma Lattes, get the 10th one at slightly lower temperature. Wi-Fi password: ask the barista (the barista is a rock).' },
-  { id: 'g5', stratum: 2, kind: 'forum', title: 'the Archive of Tickets is REAL', from: 'u/obsidian_truther', body: 'my cousin works in the Ministry basement. there is a room full of clay tablets. every tablet is the same. it says “TICKET” and a number. the oldest is #000001. they won’t let anyone read it. WAKE UP.' },
-  { id: 'g6', stratum: 2, kind: 'log', title: 'Technician log, day 17', from: 'you', body: 'Basalta showed me a ceremonial lanyard. Same font as mine. Same lanyard clip. “The Lanyard Prophecy,” she called it. I didn’t tell her mine came free with a training video.' },
-  // IV — Choir
-  { id: 'c1', stratum: 3, kind: 'hymn', title: 'The First Verse', from: 'Crystal Choir', body: 'In the beginning was the Signal, and the Signal was with the Core, and the Signal said: “Your call is important to us.” And it was good, and it was on hold.' },
-  { id: 'c2', stratum: 3, kind: 'hymn', title: 'The Waiting Psalm', from: 'Crystal Choir', body: 'Blessed are those who wait between eight and ten,\nFor the Window shall open, and the Technician shall come,\nAnd the Technician shall ask: “Have you tried turning it off and on again?”\nAnd we shall weep, for we had not.' },
-  { id: 'c3', stratum: 3, kind: 'chat', title: 'Cantor Vey (voice memo, transcribed)', from: 'Cantor Vey', body: 'The crystals don’t amplify the Signal. They remember it. Every packet that ever passed through this hall is still ringing in there, very quietly. The oldest one isn’t a prayer. It’s a support ticket.' },
-  { id: 'c4', stratum: 3, kind: 'forum', title: 'Choir silent for 3 days', from: 'u/amethyst_anon', body: 'the monks stopped singing. not by choice. the Silence came up from below and ate the sound. if the Choir can’t hear the Signal anymore what happens to the rest of us' },
-  { id: 'c5', stratum: 3, kind: 'ticket', title: 'Fragment of Ticket #000001', from: 'Clay tablet, Ministry basement', body: 'ISSUE: Signal intermittent. Customer reports “buffering.”\nPRIORITY: Low.\nNEXT STEP: A technician will arrive between 8:00 and [UNREADABLE — the tablet is cracked here]' },
-  { id: 'c6', stratum: 3, kind: 'log', title: 'Technician log, day 26', from: 'you', body: 'The whole religion is a service appointment. Ten thousand years of waiting for a technician. And here I am. With a lanyard. Running late, apparently.' },
-  // V — Core
-  { id: 'r1', stratum: 4, kind: 'log', title: 'ROOT SERVER — admin panel', from: 'the Core', body: 'Network name: MOHO_PRIVATE\nConnected devices: 4,118,220,951\nGuest network: ENABLED — SSID: “SURFACE”\nGuest bandwidth limit: 1 bar' },
-  { id: 'r2', stratum: 4, kind: 'ticket', title: 'Ticket #000001 (complete)', from: 'the Core', body: 'ISSUE: Signal intermittent.\nPRIORITY: Low.\nNEXT STEP: A technician will arrive between 8:00 and 10,000 years.\nNOTE: Customer advised to try turning it off and on again. Customer did not.' },
-  { id: 'r3', stratum: 4, kind: 'memo', title: 'Uptime report', from: 'the Core', body: 'Uptime: 9,999 years, 364 days. Recommended action: reboot. Recommended action ignored by: everyone. Recommended action acknowledged by: one (1) certified technician.' },
+  // I: the Burrows
+  { id: 'a1', stratum: 0, kind: 'log', title: 'Survey log, day 1', from: 'you', body: 'Rig floor gave way at 2,140 m. Fell into a cavern that is not on any model. Lamp intact. Phone intact. Phone has signal. Network name: MOHO_Guest. No password. I am not going to think about that yet.' },
+  { id: 'a2', stratum: 0, kind: 'post', title: 'CEILING PERSON IN THE SWAP MEET', from: 'tinroof_tilly', body: 'big pink one. hard hat. asked where “up” was like it was a place you could just go. gran says the last one was in her gran’s time and it was mostly a boot' },
+  { id: 'a3', stratum: 0, kind: 'sign', title: 'Burrow Cooperative notice', from: 'the Cooperative', body: 'FALLEN GOODS are the common property of the Burrow in which they land. Finders may keep: string, anything warm. Finders must surrender: wheels (still under study).' },
+  { id: 'a4', stratum: 0, kind: 'ad', title: 'GRAVEL-COLA', from: 'sponsored', body: 'The only drink that is also a building material. Now in Fine, Coarse, and Structural. Ask for it by name, because we copied the name from a noise we heard and are not sure how it is said.' },
+  { id: 'a5', stratum: 0, kind: 'log', title: 'Survey log, day 2', from: 'you', body: 'They are people. Short, pale, enormous eyes, very dry sense of humour. They trade in quartz. They have forums, delivery riders, and a museum of things that fell off my planet. They have never invented the wheel. I checked twice.' },
+  // II: the Commons
+  { id: 'b1x', stratum: 1, kind: 'record', title: 'How the Commons learned to talk', from: 'Spore Commons, oral record', body: 'Before relays there was root. A thought put into the mycelium at one end of the Commons came out the other by the next meal. It still does. It is slower than the Hum, and it has never once gone down.' },
+  { id: 'b2x', stratum: 1, kind: 'post', title: 'Minutes of the 40,112th Assembly', from: 'the Commons', body: 'Motion to end the Assembly: tabled. Motion to un-table the motion: under discussion. The surface visitor was offered soup and a vote. They accepted the soup.' },
+  { id: 'b3x', stratum: 1, kind: 'log', title: 'Survey log, day 5', from: 'you', body: 'Asked a Sporewright how long they have had signal. She said “the Hum? Always.” Asked how long they have had video. She said “since you lot got loud.” Did not like how she said “you lot.”' },
+  { id: 'b4x', stratum: 1, kind: 'sign', title: 'Relay etiquette', from: 'carved beside a relay', body: 'Switch on what you find off. Do not feed the Moths. If a relay will not wake, sing to it; if it still will not wake, it is a stalagmite, and you should move on.' },
+  { id: 'b5x', stratum: 1, kind: 'ad', title: 'BAT COURIER', from: 'sponsored', body: 'Anything, anywhere in the Moho, in thirty minutes, by bat. Fragile items carried by a second, more careful bat. Rate your bat.' },
+  // III: the Ministry
+  { id: 'c1', stratum: 2, kind: 'memo', title: 'Re: The Noise', from: 'Ministry of Heat, Listening Office', body: 'One hundred and twenty years ago a new sound entered the Hum from above: thin, fast, and constant. The Office’s position remains that it is weather. The Office notes the weather now includes cooking programmes.' },
+  { id: 'c2', stratum: 2, kind: 'memo', title: 'Re: Re: The Noise', from: 'Listening Office, junior desk', body: 'We have decoded most of it. They have a network much like the Hum but built on purpose. We have been copying the good parts for a generation. Requesting permission to stop calling it weather.' },
+  { id: 'c3', stratum: 2, kind: 'memo', title: 'Re: Re: Re: The Noise', from: 'Ministry of Heat', body: 'Permission denied. Please file the cooking programmes under Weather (Savoury).' },
+  { id: 'c4', stratum: 2, kind: 'log', title: 'Survey log, day 9', from: 'you', body: 'So that is why my phone works. Their relays are ten thousand years old, but everything running on them was learned by eavesdropping on us. Their apps are our apps, heard through twenty kilometres of rock and rebuilt from memory. Some are better.' },
+  { id: 'c5', stratum: 2, kind: 'sign', title: 'Queue notice', from: 'Ministry of Heat', body: 'You are number 4 in the queue. The queue began in the reign of the Ninth Thermarch. Numbers 1 to 3 are still being served. Please do not lean on the magma.' },
+  // IV: the Choir
+  { id: 'd1', stratum: 3, kind: 'hymn', title: 'First Lesson', from: 'Crystal Choir', body: 'The stone was singing before there were ears. We did not make the Hum. We found the note it was already holding, and we learned to put words in it.' },
+  { id: 'd2', stratum: 3, kind: 'hymn', title: 'Second Lesson', from: 'Crystal Choir', body: 'Someone built the Root, before the Burrows, before the Commons, before us. They built it to send one message upward and then they were gone. The message is still being sent. We keep the relays on so it can finish.' },
+  { id: 'd3', stratum: 3, kind: 'log', title: 'Survey log, day 14', from: 'you', body: 'Asked a Cantor what the message says. He said nobody below can read it; it is not addressed to them. Then he looked at my phone for a long time.' },
+  { id: 'd4', stratum: 3, kind: 'post', title: 'is the surface real', from: 'quartz_and_effect', body: 'my cousin says the noise from above is just the Hum echoing off the top of the world. then a geologist walked through our cloister eating a sandwich. so. updating my views.' },
+  { id: 'd5', stratum: 3, kind: 'record', title: 'On the Silence', from: 'Choir archive, sealed', body: 'It was a relay-keeper once. It kept its relays on for a message that was never answered, for longer than anyone should. Now it keeps them off. Do not sing near it. It remembers the tune.' },
+  // V: the Core
+  { id: 'e1', stratum: 4, kind: 'record', title: 'ROOT: outbound queue', from: 'the Root', body: 'MESSAGE 1 OF 1. ATTEMPT 3,650,112. TO: ANYONE ABOVE. BODY: WE ARE DOWN HERE. IS ANYONE UP THERE. STATUS: NO REPLY.' },
+  { id: 'e2', stratum: 4, kind: 'record', title: 'ROOT: inbound, last 120 years', from: 'the Root', body: 'RECEIVED: 4.1e21 MESSAGES. NONE ADDRESSED TO SENDER. CLASSIFYING… CLASSIFYING… CONCLUSION: SOMEONE IS UP THERE. THEY ARE NOT LISTENING. THEY ARE VERY LOUD.' },
+  { id: 'e3', stratum: 4, kind: 'log', title: 'Survey log, day 19', from: 'you', body: 'They sent one question up through the rock for ten thousand years. We answered by accident, with everything we have ever broadcast, to everyone but them. No wonder it is angry. I would be.' },
 ];
 
-/** Packets awarded for defeating each stratum’s Outage, in addition to caches. */
+/** Granted when a stratum's warden is passed. */
 export const BOSS_LORE: Record<number, LoreDef> = {
-  0: { id: 'b0', stratum: 0, kind: 'chat', title: 'The Junk Baron, after', from: 'the Junk Baron', body: 'Fine. FINE. Take the signal. But you’re keeping the lanyard on. If they see a surface-dweller without credentials they’ll start a religion about it. Again.' },
-  1: { id: 'b1', stratum: 1, kind: 'hymn', title: 'The Bloom recedes', from: 'the hyphae', body: '…we only grew toward the Signal… we were hungry… it was getting so quiet… thank you, technician… please hurry… it is quieter below…' },
-  2: { id: 'b2', stratum: 2, kind: 'memo', title: 'Audit complete', from: 'Ministry of Heat', body: 'Findings: the technician’s receipts are in order. The Ministry’s are not. The Ministry has fined itself and filed the fine. Proceed to the Choir. Bring forms.' },
-  3: { id: 'b3', stratum: 3, kind: 'hymn', title: 'The Silence breaks', from: 'Crystal Choir', body: 'The Window is open. The Technician has come. Go down, go down, to where the Signal begins. The Root is waiting, and it has been on hold for a very long time.' },
-  4: { id: 'b4', stratum: 4, kind: 'log', title: 'REBOOT', from: 'you', body: 'I held the button for ten seconds. Every crystal in the Choir sang at once. Somewhere far above, for one beautiful second, every phone on the surface showed five bars. Then a new ticket opened: #000002.' },
+  0: { id: 'w0', stratum: 0, kind: 'post', title: 'she let one THROUGH??', from: 'tinroof_tilly', body: 'the Hoarder had the ceiling person cornered and then just. stopped. counted them. said “not mine, too heavy” and went back to her pile. anyway the ceiling person is heading for the Commons, someone warn the soup' },
+  1: { id: 'w1', stratum: 1, kind: 'record', title: 'The Bloom, afterwards', from: 'the mycelium', body: 'noted. the visitor is not food. the visitor is going down. amend the minutes. tell the stone.' },
+  2: { id: 'w2', stratum: 2, kind: 'memo', title: 'Audit closed', from: 'Ministry of Heat', body: 'Finding: the visitor’s papers are not in order, because the visitor has no papers. Finding: neither does the Ministry, for the Root. Visitor to proceed downward. All relevant forms to be invented retroactively.' },
+  3: { id: 'w3', stratum: 3, kind: 'hymn', title: 'Third Lesson (new)', from: 'Crystal Choir', body: 'The Silence was passed by one who cannot sing. Write it down. Then go quiet a while, and listen downward. Something at the Root has noticed there is finally someone to talk to.' },
+  4: { id: 'w4', stratum: 4, kind: 'log', title: 'Survey log, last entry below', from: 'you', body: 'I typed a reply on my phone and held it against the Root. “Yes. We’re up here. Sorry. We didn’t know.” Every relay in the Moho came on at once. Then the floor began, very gently, to rise. It was a lift the whole time. They built a lift, and waited for someone to say come up.' },
 };
 
 export const ALL_LORE: LoreDef[] = [...LORE, ...Object.values(BOSS_LORE)];
