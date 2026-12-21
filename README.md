@@ -20,6 +20,7 @@ npm run sim        # heuristic bot plays 40 descents: npx tsx tools/sim.ts [runs
 npm run build && npm run e2e   # drives the built app through whole descents on emulated iPhones
                    # flags: --shots, --device=iphone15pro|iphoneSE3, --seeds=a,b (replay a failure)
 npm run ios:sync   # build + copy into the Xcode project (then open on a Mac)
+npm run build:itch # web build with relative paths in dist-itch/, for itch.io (butler push dist-itch user/game:html5)
 ```
 
 ## Layout
