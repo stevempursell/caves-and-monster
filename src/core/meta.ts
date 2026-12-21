@@ -1,0 +1,114 @@
+import type { Profile, RunState } from './types';
+import { CORE, runScore } from './run';
+import { CARDS } from './content/cards';
+import { APPS } from './content/apps';
+import { EXPLORER_BY_ID } from './content/explorers';
+import { CREATURES } from './content/creatures';
+import { LORE_BY_ID } from './content/lore';
+
+export const PROFILE_VERSION = 2;
+
+export function defaultProfile(): Profile {
+  return {
+    v: PROFILE_VERSION,
+    explorers: ['surveyor'],
+    cards: [],
+    apps: [],
+    lore: [],
+    guide: [],
+    maxPatch: 0,
+    wins: 0,
+    runs: 0,
+    deepest: 0,
+    bestScore: 0,
+    explorerWins: {},
+    dailyBest: {},
+    tutorialDone: false,
+    introSeen: false,
+    full: false,
+    settings: { music: 0.6, sfx: 0.8, haptics: true, reduceMotion: false, fast: false },
+  };
+}
+
+/** Merge a loaded profile with defaults so older saves gain new fields. */
+export function migrateProfile(p: Partial<Profile> | null | undefined): Profile {
+  const d = defaultProfile();
+  if (!p || typeof p !== 'object' || p.v !== PROFILE_VERSION) return d;
+  return { ...d, ...p, settings: { ...d.settings, ...(p.settings ?? {}) } } as Profile;
+}
+
+export interface Unlock {
+  kind: 'explorer' | 'card' | 'app' | 'patch';
+  id: string;
+  name: string;
+  why: string;
+}
+
+/** Strata whose warden was passed (5 = reached the surface). */
+export function depthCleared(run: RunState): number {
+  if (run.phase === 'victory' || run.endless) return CORE + 1;
+  return run.stratum;
+}
+
+export function reportRun(profile: Profile, run: RunState): Unlock[] {
+  if (run.reported) return [];
+  run.reported = true;
+  const won = run.phase === 'victory' || run.endless;
+  const depth = depthCleared(run);
+  const score = runScore(run);
+  profile.runs++;
+  profile.deepest = Math.max(profile.deepest, depth);
+  profile.bestScore = Math.max(profile.bestScore, score);
+  for (const l of run.lore) if (!profile.lore.includes(l) && LORE_BY_ID[l]) profile.lore.push(l);
+  for (const g of run.photos) if (!profile.guide.includes(g) && CREATURES[g]) profile.guide.push(g);
+  profile.tutorialDone = true;
+  if (won) {
+    profile.wins++;
+    profile.explorerWins[run.explorer] = (profile.explorerWins[run.explorer] ?? 0) + 1;
+  }
+  if (run.daily) profile.dailyBest[run.daily] = Math.max(profile.dailyBest[run.daily] ?? 0, score);
+  return checkUnlocks(profile, { won, patch: run.patch, caves: run.stats.caves });
+}
+
+export function checkUnlocks(profile: Profile, r: { won: boolean; patch: number; caves: number }): Unlock[] {
+  const out: Unlock[] = [];
+  const explorer = (id: string, cond: boolean, why: string) => {
+    if (cond && !profile.explorers.includes(id)) {
+      profile.explorers.push(id);
+      out.push({ kind: 'explorer', id, name: `${EXPLORER_BY_ID[id].name}, ${EXPLORER_BY_ID[id].title}`, why });
+    }
+  };
+  const card = (id: string, cond: boolean, why: string) => {
+    if (cond && !profile.cards.includes(id)) {
+      profile.cards.push(id);
+      out.push({ kind: 'card', id, name: CARDS[id].name, why });
+    }
+  };
+  const app = (id: string, cond: boolean, why: string) => {
+    if (cond && !profile.apps.includes(id)) {
+      profile.apps.push(id);
+      out.push({ kind: 'app', id, name: APPS[id].name, why });
+    }
+  };
+  const d = profile.deepest;
+  explorer('forager', d >= 2, 'Got past the Bloom');
+  explorer('courier', d >= 3, 'Got past the Auditor');
+  explorer('cantor', profile.wins >= 1, 'Reached the surface');
+  card('overgrowth', profile.runs >= 2, 'Made 2 descents');
+  app('backup', profile.runs >= 3, 'Made 3 descents');
+  card('feedback', d >= 1, 'Got past the Hoarder');
+  app('fivebars', r.caves >= 6 || d >= 2, 'Charted 6 caves in one descent');
+  card('meshnet', d >= 3, 'Reached the Resonant Choir');
+  card('surge', d >= 4, 'Reached the Core');
+  app('duplicate', profile.wins >= 1, 'Reached the surface');
+  if (r.won && r.patch >= profile.maxPatch && profile.maxPatch < 8) {
+    profile.maxPatch = r.patch + 1;
+    out.push({ kind: 'patch', id: String(profile.maxPatch), name: `Pressure ${profile.maxPatch}`, why: 'Surfaced at the highest pressure' });
+  }
+  return out;
+}
+
+export function todayKey(d = new Date()): string {
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}

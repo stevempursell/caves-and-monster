@@ -1,0 +1,321 @@
+import { describe, expect, it } from 'vitest';
+import { fmtData, fmtMult } from '../src/core/format';
+import { Rng } from '../src/core/rng';
+import { generateCave } from '../src/core/gen';
+import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
+import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend } from '../src/core/cave';
+import { defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
+import { newRun, chooseOption, finishCave, advance, installApp, shopBuy, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
+import { CARDS, CARD_LIST, cardText } from '../src/core/content/cards';
+import { APP_LIST } from '../src/core/content/apps';
+import { CREATURES } from '../src/core/content/creatures';
+import { EXPLORERS } from '../src/core/content/explorers';
+import { STRATA } from '../src/core/content/strata';
+import type { CaveState } from '../src/core/types';
+import { botTurn, nextAction } from '../src/core/bot';
+import { playRun } from '../tools/sim';
+
+const ctx = (apps: string[] = [], explorer = 'surveyor'): Ctx => ({ apps: new Set(apps), explorer, patch: 0 });
+
+/** A small hand-built cave: open 7×9 room with a rock border, one relay in the left wall. */
+function room(kit: string[], apps: string[] = []): CaveState {
+  const w = 7, h = 9;
+  const cells = Array.from({ length: w * h }, (_, i) => {
+    const x = i % w, y = Math.floor(i / w);
+    return { t: x === 0 || y === 0 || x === w - 1 || y === h - 1 ? ('rock' as const) : ('floor' as const), seen: true };
+  });
+  const relay = 4 * w; // x=0,y=4
+  cells[relay].t = 'floor';
+  const gen = { w, h, cells, start: 7 * w + 3, exit: 1 * w + 3, relays: [{ cell: relay, on: true }], dead: [], mobs: [] };
+  return createCave({ name: 'test', stratum: 0, depth: 0, gen, kit: kit.map((id, i) => ({ uid: i + 1, id })), hp: 20, maxHp: 20, noShuffle: true }, new Rng(1), ctx(apps));
+}
+
+describe('format + rng', () => {
+  it('formats and repeats', () => {
+    expect(fmtData(1536)).toContain('MB');
+    expect(fmtMult(1.5)).toBe('×1.5');
+    const a = new Rng(42), b = new Rng(42);
+    for (let i = 0; i < 20; i++) expect(a.next()).toBe(b.next());
+  });
+});
+
+describe('content', () => {
+  it('every card and app has text, every explorer kit is valid', () => {
+    for (const c of CARD_LIST) expect(cardText(c.id).length).toBeGreaterThan(5);
+    for (const c of CARD_LIST) expect(cardText(c.id, true)).not.toMatch(/\{/);
+    expect(new Set(APP_LIST.map((a) => a.id)).size).toBe(APP_LIST.length);
+    for (const e of EXPLORERS) for (const id of e.kit) expect(CARDS[id], `${e.id}:${id}`).toBeTruthy();
+    for (const s of STRATA) expect(CREATURES[s.boss].boss).toBe(true);
+  });
+});
+
+describe('signal', () => {
+  it('fades with distance and stops at rock', () => {
+    const cave = room([]);
+    const sig = computeSignal(cave, ctx());
+    const relay = cave.relays[0].cell;
+    expect(sig.bars[relay + 1]).toBe(3);
+    expect(sig.bars[relay + 2]).toBe(2);
+    expect(sig.bars[relay + 3]).toBe(1);
+    expect(sig.bars[relay + 4]).toBe(0);
+    expect(sig.bars[0]).toBe(0);
+    cave.relays[0].on = false;
+    expect(computeSignal(cave, ctx()).bars[relay + 1]).toBe(0);
+  });
+  it('apps and explorers modify the Bars you count', () => {
+    const cave = room([]);
+    cave.pos = cave.relays[0].cell + 1;
+    expect(playerBars(cave, ctx())).toBe(3);
+    expect(playerBars(cave, ctx(['unlimited']))).toBe(4);
+    expect(playerBars(cave, ctx([], 'cantor'))).toBe(4);
+    cave.pos = cave.start;
+    expect(playerBars(cave, ctx())).toBe(0);
+    expect(playerBars(cave, ctx(['roaming']))).toBe(1);
+  });
+});
+
+describe('cave generation', () => {
+  it('always has a reachable way down, relays in the walls, and sleeping creatures away from the entrance', () => {
+    for (let stratum = 0; stratum < 5; stratum++) {
+      for (let seed = 1; seed <= 60; seed++) {
+        const g = generateCave({ stratum, seed: seed * 977 + stratum });
+        const open = (i: number) => (g.cells[i].t === 'floor' || g.cells[i].t === 'vent') && !g.relays.some((r) => r.cell === i);
+        const seen = new Set([g.start]);
+        const q = [g.start];
+        while (q.length) for (const v of neighbors4(g, q.pop()!)) if (open(v) && !seen.has(v)) { seen.add(v); q.push(v); }
+        expect(seen.has(g.exit), `exit s${stratum} seed${seed}`).toBe(true);
+        expect(g.relays.length).toBeGreaterThanOrEqual(2);
+        for (const r of g.relays) expect(neighbors4(g, r.cell).some((v) => seen.has(v))).toBe(true);
+        for (const m of g.mobs) { expect(seen.has(m.cell)).toBe(true); expect(manhattan(g, m.cell, g.start)).toBeGreaterThanOrEqual(2); }
+        for (let i = 0; i < g.cells.length; i++) if (g.cells[i].poi && g.cells[i].poi !== 'geode') expect(seen.has(i)).toBe(true);
+      }
+    }
+  });
+  it('warden caves hold the warden and no exit', () => {
+    for (const st of STRATA) {
+      const g = generateCave({ stratum: STRATA.indexOf(st), seed: 5, boss: st.boss });
+      expect(g.exit).toBe(-1);
+      expect(g.mobs.some((m) => m.id === st.boss)).toBe(true);
+    }
+  });
+});
+
+describe('moving and acting', () => {
+  it('walks within the Step budget and stops at walls', () => {
+    const cave = room(['brace']);
+    const r = reachable(cave, ctx());
+    expect(Math.max(...r.cost.values())).toBe(3);
+    for (const c of r.cost.keys()) expect(walkable(cave, c)).toBe(true);
+    const up3 = cave.pos - 3 * cave.w;
+    const res = tapCell(cave, ctx(), new Rng(1), up3);
+    expect(res.ok).toBe(true);
+    expect(cave.pos).toBe(up3);
+    expect(cave.steps).toBe(0);
+    expect(tapCell(cave, ctx(), new Rng(1), up3 - cave.w).ok).toBe(false);
+  });
+  it('switches on a relay by tapping it from beside it', () => {
+    const cave = room([]);
+    cave.relays[0].on = false;
+    cave.pos = cave.relays[0].cell + 1;
+    expect(tapActions(cave, ctx()).get(cave.relays[0].cell)?.kind).toBe('relay');
+    expect(tapCell(cave, ctx(), new Rng(1), cave.relays[0].cell).ok).toBe(true);
+    expect(cave.relays[0].on).toBe(true);
+    expect(cave.steps).toBe(2);
+  });
+  it('Pickaxe hits a creature or digs rock; Tech needs signal and scales with Bars', () => {
+    const cave = room(['zap', 'pickaxe', 'pickaxe']);
+    const c = ctx();
+    const grub = makeMob(cave, c, 'grub', cave.pos - cave.w, true);
+    cave.mobs.push(grub);
+    expect(cardBlocked(cave, c, cave.hand.find((x) => x.id === 'zap')!)).toMatch(/signal/i);
+    const pick = () => cave.hand.findIndex((x) => x.id === 'pickaxe');
+    expect(validTargets(cave, c, cave.hand[pick()])).toContain(grub.cell);
+    expect(playCard(cave, c, new Rng(1), pick(), grub.cell).ok).toBe(true);
+    expect(grub.hp).toBe(1);
+    // dig the wall below
+    const wall = cave.pos + cave.w;
+    expect(cave.cells[wall].t).toBe('rock');
+    expect(playCard(cave, c, new Rng(1), pick(), wall).ok).toBe(true);
+    expect(cave.cells[wall].t).toBe('floor');
+    // stand beside the relay: 3 bars → Zap deals 6 and finishes a fresh grub
+    cave.pos = cave.relays[0].cell + 1;
+    const g2 = makeMob(cave, c, 'grub', cave.pos + 2, true);
+    cave.mobs.push(g2);
+    const zap = cave.hand.findIndex((x) => x.id === 'zap');
+    expect(playCard(cave, c, new Rng(1), zap, g2.cell).ok).toBe(true);
+    expect(cave.mobs.includes(g2)).toBe(false);
+    expect(cave.energy).toBe(0);
+  });
+  it('Block absorbs a bite; creatures wake only when lit', () => {
+    const cave = room(['brace', 'brace']);
+    const c = ctx();
+    const grub = makeMob(cave, c, 'grub', cave.pos - 2 * cave.w, true);
+    cave.mobs.push(grub);
+    playCard(cave, c, new Rng(1), 0);
+    expect(cave.block).toBe(5);
+    const f = forecast(cave, c);
+    expect(f.damage).toBe(0);
+    endTurn(cave, c, new Rng(1));
+    expect(cave.hp).toBe(20);
+    expect(grub.cell).toBe(cave.pos - cave.w);
+    const sleeper = makeMob(cave, c, 'grub', cave.pos + 1, false);
+    cave.mobs.push(sleeper);
+    const before = cave.hp;
+    cave.block = 99;
+    endTurn(cave, c, new Rng(1));
+    expect(sleeper.cell).toBe(cave.pos + 1);
+    expect(cave.hp).toBe(before);
+  });
+  it('the dark hurts more every turn once the lamp is out', () => {
+    const cave = room([]);
+    cave.light = 1;
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.hp).toBe(19);
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.hp).toBe(17);
+    const dm = room([], ['darkmode']);
+    dm.light = 1;
+    endTurn(dm, ctx(['darkmode']), new Rng(1));
+    endTurn(dm, ctx(['darkmode']), new Rng(1));
+    endTurn(dm, ctx(['darkmode']), new Rng(1));
+    expect(dm.hp).toBe(17);
+  });
+  it('descends only from the way down', () => {
+    const cave = room([]);
+    expect(descend(cave).ok).toBe(false);
+    cave.pos = cave.exit;
+    expect(descend(cave).ok).toBe(true);
+    expect(cave.phase).toBe('won');
+  });
+});
+
+describe('forecast', () => {
+  it('matches what ending the turn actually does, throughout bot-played caves', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    let checked = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const run = newRun(profile, { explorer: 'surveyor', seed: seed * 31 });
+      run.stratum = seed % 4;
+      chooseOption(run, 0);
+      for (let t = 0; t < 14 && run.cave && run.cave.phase === 'play'; t++) {
+        const cave = run.cave;
+        const c: Ctx = { apps: new Set(run.apps), explorer: run.explorer, patch: 0 };
+        const f = forecast(cave, c);
+        const copy = structuredClone(cave);
+        endTurn(copy, c, new Rng(7));
+        expect(cave.hp - copy.hp, `seed ${seed} turn ${t}`).toBe(f.damage);
+        checked++;
+        botTurn(run);
+      }
+    }
+    expect(checked).toBeGreaterThan(60);
+  });
+});
+
+describe('run flow', () => {
+  it('plays a whole descent deterministically and survives a JSON round-trip', () => {
+    const a = playRun('surveyor', 0, 1234);
+    const b = playRun('surveyor', 0, 1234);
+    expect(a).toEqual(b);
+    expect(a.log.length).toBeGreaterThan(1);
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    const run = newRun(profile, { explorer: 'surveyor', seed: 99 });
+    chooseOption(run, 0);
+    botTurn(run);
+    const copy = JSON.parse(JSON.stringify(run));
+    botTurn(run);
+    botTurn(copy);
+    expect(copy).toEqual(JSON.parse(JSON.stringify(run)));
+  });
+  it('rewards, app storage and the bazaar behave', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    const run = newRun(profile, { explorer: 'surveyor', seed: 5 });
+    chooseOption(run, 0);
+    run.cave!.pos = run.cave!.exit;
+    run.cave!.cells[run.cave!.exit].seen = true;
+    expect(descend(run.cave!).ok).toBe(true);
+    finishCave(run);
+    expect(run.phase).toBe('reward');
+    const n = run.kit.length;
+    if (run.reward!.cards.length) { takeRewardCard(run, run.reward!.cards[0]); expect(run.kit.length).toBe(n + 1); }
+    else expect(takeRewardApp(run, run.reward!.apps[0])).toBe(true);
+    advance(run);
+    for (const id of ['torch', 'pedometer', 'autobright', 'twofactor', 'autoreply']) installApp(run, id);
+    run.apps = run.apps.slice(0, 5);
+    expect(installApp(run, 'vitals')).toBe(false);
+    const hp = run.maxHp;
+    expect(installApp(run, 'vitals', 0)).toBe(true);
+    expect(run.maxHp).toBe(hp + 5);
+    expect(run.apps.length).toBe(5);
+    expect(runScore(run)).toBeGreaterThan(0);
+    // bazaar
+    while (run.phase !== 'shop') {
+      if (run.phase === 'route') { const i = run.options.findIndex((o) => o.kind === 'bazaar'); chooseOption(run, Math.max(0, i)); }
+      if (run.phase === 'cave') { run.cave!.phase = 'won'; finishCave(run); }
+      if (run.phase === 'reward') advance(run);
+      if (run.phase === 'event' || run.phase === 'spring') advance(run);
+    }
+    run.quartz = 0;
+    expect(shopBuy(run, 0)).toBe(false);
+    run.quartz = 500;
+    const k = run.kit.length;
+    expect(shopBuy(run, 0)).toBe(true);
+    expect(run.kit.length).toBe(k + 1);
+    expect(shopBuy(run, 0)).toBe(false);
+  });
+  it('reports a finished run once and unlocks things', () => {
+    const profile = defaultProfile();
+    const run = newRun(profile, { explorer: 'surveyor', seed: 3 });
+    run.phase = 'over';
+    run.stratum = 2;
+    const unlocks = reportRun(profile, run);
+    expect(profile.runs).toBe(1);
+    expect(profile.explorers).toContain('forager');
+    expect(unlocks.some((u) => u.kind === 'explorer')).toBe(true);
+    expect(reportRun(profile, run)).toEqual([]);
+    expect(profile.runs).toBe(1);
+  });
+  it('migrates old or broken profiles to defaults', () => {
+    expect(migrateProfile(null).explorers).toEqual(['surveyor']);
+    expect(migrateProfile({ v: 1 } as never).explorers).toEqual(['surveyor']);
+    const p = migrateProfile({ v: 2, wins: 3, settings: { music: 0.1 } } as never);
+    expect(p.wins).toBe(3);
+    expect(p.settings.sfx).toBe(0.8);
+  });
+});
+
+describe('bot', () => {
+  it('names one legal action at a time without touching the run, until the cave ends', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    for (const seed of [11, 12, 13]) {
+      const run = newRun(profile, { explorer: 'surveyor', seed });
+      chooseOption(run, 0);
+      let n = 0;
+      while (run.cave!.phase === 'play' && n++ < 400) {
+        const before = JSON.stringify(run);
+        const a = nextAction(run);
+        expect(JSON.stringify(run)).toBe(before);
+        expect(a).not.toBeNull();
+        const res = a!.kind === 'tap' ? runTap(run, a!.cell) : a!.kind === 'play' ? runPlay(run, a!.i, a!.target) : a!.kind === 'end' ? runEndTurn(run) : runDescend(run);
+        expect(res.ok).toBe(true);
+      }
+      expect(run.cave!.phase).not.toBe('play');
+    }
+  });
+
+  it('opens a sealed shaft instead of waiting in the dark (regression)', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    const run = newRun(profile, { explorer: 'surveyor', seed: 2087317128 });
+    chooseOption(run, 0);
+    const cave = run.cave!;
+    expect(cave.quirk).toBe('gate');
+    cave.hp = cave.maxHp = 300;
+    for (let t = 0; t < 60 && cave.phase === 'play'; t++) botTurn(run);
+    expect(cave.phase).toBe('won');
+  });
+});

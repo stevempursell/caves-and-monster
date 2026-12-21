@@ -1,0 +1,234 @@
+// Shared game-state types. Everything here is plain JSON so it can be saved/resumed verbatim.
+
+export type Terrain = 'floor' | 'rock' | 'crystal' | 'vent';
+export type Poi = 'cache' | 'geode' | 'packet' | 'spring' | 'local';
+
+export interface Cell {
+  t: Terrain;
+  /** revealed by your light at some point */
+  seen: boolean;
+  /** static moss: costs 2 Steps to enter and muffles signal */
+  moss?: boolean;
+  poi?: Poi;
+}
+
+export interface CardInst {
+  uid: number;
+  id: string;
+  up?: boolean;
+}
+
+export interface Mob {
+  uid: number;
+  id: string; // creature def id
+  cell: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  awake: boolean;
+  stun: number;
+  poison: number;
+  docile: number;
+  /** behaviour counter (boss cycles) */
+  cd: number;
+  /** already photographed this cave */
+  snapped?: boolean;
+}
+
+export type DeployKind = 'hotspot' | 'decoy' | 'snare' | 'spore';
+
+export interface Deploy {
+  uid: number;
+  kind: DeployKind;
+  cell: number;
+  life: number;
+  /** hotspot power / snare damage / spore poison */
+  v: number;
+}
+
+export interface Relay {
+  cell: number;
+  on: boolean;
+}
+
+export type CavePhase = 'play' | 'won' | 'dead';
+
+export interface CaveState {
+  name: string;
+  stratum: number;
+  boss?: string;
+  quirk?: string;
+  /** difficulty index of this cave within the run */
+  depth: number;
+  w: number;
+  h: number;
+  cells: Cell[];
+  start: number;
+  exit: number;
+  relays: Relay[];
+  /** dead air: cells where no signal carries */
+  dead: number[];
+  mobs: Mob[];
+  deploys: Deploy[];
+  pos: number;
+  hp: number;
+  maxHp: number;
+  block: number;
+  energy: number;
+  maxEnergy: number;
+  steps: number;
+  maxSteps: number;
+  light: number;
+  darkTurns: number;
+  turn: number;
+  handSize: number;
+  hand: CardInst[];
+  draw: CardInst[];
+  discard: CardInst[];
+  exhausted: CardInst[];
+  /** bonus Bars for the rest of this turn (Crystal Lens) */
+  boost: number;
+  /** bonus Energy / cards waiting for next turn (Battery Pack) */
+  nextEnergy: number;
+  nextDraw: number;
+  /** per-turn / per-cave trackers used by apps */
+  hitThisTurn: boolean;
+  techThisTurn: number;
+  kills: number;
+  stepsTaken: number;
+  nextUid: number;
+  phase: CavePhase;
+  /** quartz picked up in this cave (caches, geodes, samples, photos) */
+  found: number;
+  /** lore ids collected this cave */
+  lore: string[];
+  /** set when Cloud Backup saved you in this cave */
+  backupUsed?: boolean;
+}
+
+export type StepKind = 'cave' | 'inter' | 'bazaar' | 'boss';
+
+export interface CaveOption {
+  kind: 'cave';
+  name: string;
+  quirk?: string;
+  seed: number;
+  bonusQuartz: number;
+  rewardTier: 'common' | 'uncommon' | 'rare';
+  rewardKind: 'card' | 'app';
+}
+
+export interface NodeOption {
+  kind: 'bazaar' | 'event' | 'spring';
+  seed: number;
+}
+
+export type RouteOption = CaveOption | NodeOption;
+
+export interface ShopItem {
+  kind: 'card' | 'app';
+  id: string;
+  price: number;
+  sold?: boolean;
+}
+
+export interface ShopState {
+  items: ShopItem[];
+  rerollCost: number;
+  removeCost: number;
+  upgradeCost: number;
+  mealCost: number;
+  removed?: boolean;
+  ate?: boolean;
+}
+
+export interface RewardState {
+  cards: string[];
+  apps: string[];
+  quartz: number;
+  breakdown: [string, number][];
+  picked?: boolean;
+  isBoss: boolean;
+}
+
+export interface EventState {
+  id: string;
+  resolved?: string; // result text
+}
+
+export type RunPhase = 'route' | 'cave' | 'reward' | 'shop' | 'event' | 'spring' | 'over' | 'victory';
+
+export interface RunStats {
+  caves: number;
+  kills: number;
+  relays: number;
+  steps: number;
+  quartz: number;
+  photos: number;
+  damage: number;
+  bestHit: number;
+  startedAt: number;
+}
+
+export interface RunState {
+  v: number;
+  seed: number;
+  rng: number;
+  explorer: string;
+  patch: number;
+  daily?: string;
+  endless: boolean;
+  stratum: number;
+  step: number;
+  hp: number;
+  maxHp: number;
+  quartz: number;
+  kit: CardInst[];
+  nextUid: number;
+  apps: string[];
+  appSlots: number;
+  phase: RunPhase;
+  options: RouteOption[];
+  cave?: CaveState;
+  pending?: CaveOption;
+  reward?: RewardState;
+  shop?: ShopState;
+  event?: EventState;
+  springDone?: boolean;
+  stats: RunStats;
+  lore: string[];
+  loreSeen: string[];
+  /** creature ids documented this run: photographed or defeated (field guide) */
+  photos: string[];
+  poolCards: string[];
+  poolApps: string[];
+  removals: number;
+  /** caves started (difficulty index) */
+  caveIndex: number;
+  flags: Record<string, number>;
+  /** what ended the run, for the game-over screen */
+  cause?: string;
+  /** set when the run is finished and results reported to the profile */
+  reported?: boolean;
+}
+
+export interface Profile {
+  v: number;
+  explorers: string[];
+  cards: string[]; // unlocked locked-cards
+  apps: string[]; // unlocked locked-apps
+  lore: string[];
+  /** creatures documented in the field guide */
+  guide: string[];
+  maxPatch: number;
+  wins: number;
+  runs: number;
+  deepest: number; // strata cleared in the best run
+  bestScore: number;
+  explorerWins: Record<string, number>;
+  dailyBest: Record<string, number>;
+  tutorialDone: boolean;
+  introSeen: boolean;
+  full: boolean; // full-game entitlement
+  settings: { music: number; sfx: number; haptics: boolean; reduceMotion: boolean; fast: boolean };
+}
