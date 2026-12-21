@@ -21,8 +21,11 @@ const SHOTS = process.argv.includes('--shots');
 const out = 'e2e/out';
 if (SHOTS) mkdirSync(out, { recursive: true });
 const PORT = 4175 + (process.argv.find((a) => a.startsWith('--device='))?.includes('SE') ? 1 : 0);
-const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
-await new Promise((r) => setTimeout(r, 1500));
+const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--bypass-lock'], { stdio: 'ignore' });
+for (let k = 0; k < 40; k++) {
+  await new Promise((r) => setTimeout(r, 250));
+  if (await fetch(`http://localhost:${PORT}/`).then((r) => r.ok, () => false)) break;
+}
 
 const failures = [];
 const fail = (m) => { failures.push(m); console.log('  FAIL', m); };
@@ -37,6 +40,20 @@ const phase = (page) => page.evaluate(() => (window.__app.run ? window.__app.run
 const idle = (page) => page.waitForFunction(() => !window.__app.screen?.busy, null, { timeout: 15000 });
 
 const only = process.argv.find((a) => a.startsWith('--device='))?.split('=')[1];
+const SEEDS = (process.argv.find((a) => a.startsWith('--seeds='))?.split('=')[1] ?? '').split(',').filter(Boolean).map(Number);
+/** Force the seed of the next run started from the UI (for reproducing a failure). */
+const forceSeed = (page, seed) => page.evaluate((seed) => {
+  const app = window.__app;
+  const orig = app.__origStart ?? (app.__origStart = app.startRun.bind(app));
+  app.startRun = (o) => orig(seed == null ? o : { ...o, seed });
+}, seed ?? null);
+const dump = (page) => page.evaluate(() => {
+  const r = window.__app.run, c = r?.cave;
+  if (!c) return { phase: r?.phase };
+  return { seed: r.seed, depth: r.depth, phase: r.phase, cave: c.phase, turn: c.turn, hp: c.hp, light: c.light, energy: c.energy, steps: c.steps,
+    pos: c.pos, hand: c.hand.map((k) => k.id), mobs: c.mobs.filter((m) => m.hp > 0).map((m) => `${m.id}@${m.cell}:${m.hp}${m.awake ? '' : 'z'}`),
+    busy: window.__app.screen?.busy, modal: !!document.querySelector('.modal-back.in'), selected: window.__app.screen?.selected };
+});
 const DEVICES = ALL_DEVICES.filter(([n]) => !only || n === only);
 
 async function tapCell(page, cell) {
@@ -59,20 +76,30 @@ async function dismissOverlays(page) {
 /** Play the current cave to its end through the UI. Returns the number of actions taken. */
 async function playCave(page, assisted, shot) {
   if (assisted) await page.evaluate(() => { const r = window.__app.run; r.cave.hp = r.cave.maxHp = 300; window.__app.screen.shownHp = 300; window.__app.screen.renderAll(); });
-  let actions = 0, shotMid = false;
-  for (let guard = 0; guard < 500; guard++) {
+  let actions = 0, shotMid = false, stuck = 0, lastSig = '';
+  for (let guard = 0; guard < 700; guard++) {
     if ((await phase(page)) !== 'cave') break;
     await idle(page);
     await dismissOverlays(page);
     const st = await page.evaluate(() => {
       const run = window.__app.run;
       if (!run || run.phase !== 'cave' || !run.cave || run.cave.phase !== 'play') return null;
-      return { act: window.__bot.nextAction(run), turn: run.cave.turn, awake: run.cave.mobs.filter((m) => m.awake).length };
+      const c = run.cave;
+      const sig = JSON.stringify([c.turn, c.hp, c.light, c.energy, c.steps, c.pos, c.block, c.hand.map((k) => k.uid), c.mobs.map((m) => [m.cell, m.hp, m.awake]), run.quartz, c.relays, c.things?.length]);
+      return { act: window.__bot.nextAction(run), sig, turn: c.turn, awake: c.mobs.filter((m) => m.awake).length };
     });
     if (!st) { await page.waitForTimeout(200); continue; }
     if (!shotMid && st.awake > 0 && st.turn >= 2) { shotMid = true; await shot('cave-fight'); }
     const a = st.act;
     if (!a) { fail('bot returned no action'); break; }
+    if (st.sig === lastSig) {
+      if (++stuck >= 3) {
+        fail(`action did not register: ${JSON.stringify(a)} state ${JSON.stringify(await dump(page))}`);
+        await shot('STUCK');
+        return -1;
+      }
+    } else stuck = 0;
+    lastSig = st.sig;
     actions++;
     if (a.kind === 'tap') await tapCell(page, a.cell);
     else if (a.kind === 'play') {
@@ -110,7 +137,9 @@ async function playRun(page, tag, assisted, shot) {
       caves++;
       const n = await playCave(page, assisted, shot);
       if (n === 0) fail(`${tag}: cave ${caves} took no actions`);
-      await page.waitForFunction(() => window.__app.run && window.__app.run.phase !== 'cave', null, { timeout: 15000 }).catch(() => fail(`${tag}: cave did not finish`));
+      if (n < 0) return { caves, seen: [...seen], end: 'stuck' };
+      const done = await page.waitForFunction(() => window.__app.run && window.__app.run.phase !== 'cave', null, { timeout: 15000 }).then(() => true, () => false);
+      if (!done) { fail(`${tag}: cave ${caves} did not finish: ${JSON.stringify(await dump(page))}`); await shot('NOT-FINISHED'); return { caves, seen: [...seen], end: 'stuck' }; }
     } else if (p === 'reward') {
       await page.waitForSelector('.choices .card, .choices .btn.primary', { timeout: 8000 });
       const card = page.locator('.choices .card');
@@ -192,8 +221,10 @@ for (const [name, dev] of DEVICES) {
   await page.waitForSelector('.setup');
   await page.waitForTimeout(400);
   await shot('setup');
+  await forceSeed(page, SEEDS[0]);
   await page.locator('.setup > .btn.big').click();
   await page.waitForFunction(() => window.__app.run);
+  console.log('  seed 1:', await page.evaluate(() => window.__app.run.seed));
   await page.locator('.options .opt').first().click();
   await page.waitForSelector('.cave-screen');
   await page.waitForTimeout(2300);
@@ -235,8 +266,10 @@ for (const [name, dev] of DEVICES) {
   await page.waitForSelector('.title');
   await page.locator('.menu .btn', { hasText: 'New Descent' }).click();
   await page.waitForSelector('.setup');
+  await forceSeed(page, SEEDS[1]);
   await page.locator('.setup > .btn.big').click();
   await page.waitForFunction(() => window.__app.run);
+  console.log('  seed 2:', await page.evaluate(() => window.__app.run.seed));
   const r2 = await playRun(page, 'assisted', true, shot);
   console.log(`  assisted run: ${r2.end} after ${r2.caves} caves; screens ${r2.seen.join(',')}`);
   await page.waitForTimeout(900);

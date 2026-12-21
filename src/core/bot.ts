@@ -122,12 +122,17 @@ function goal(run: RunState): number {
     if (p === 'cache' || p === 'packet' || p === 'local') consider(cell, 0);
     if (p === 'spring' && hurt) consider(cell, -2);
   }
+  // a sealed shaft only opens once every relay is on: those come first, lamp or no lamp
+  const sealed = cave.quirk === 'gate' && !exitOpen(cave);
   for (const r of cave.relays) {
     if (r.on || !cave.cells[r.cell].seen) continue;
     if (!hasTech && cave.quirk !== 'gate' && cave.boss !== 'root') continue;
-    for (const v of neighbors4(cave, r.cell)) consider(v, 1);
+    for (const v of neighbors4(cave, r.cell)) {
+      if (v === cave.pos) return v;
+      consider(v, sealed ? -3 : 1);
+    }
   }
-  if (best >= 0 && bs * 1.6 < budget) return best;
+  if (best >= 0 && (sealed || bs * 1.6 < budget)) return best;
   if (cave.exit >= 0 && cave.cells[cave.exit].seen && exitOpen(cave) && d.has(cave.exit)) return cave.exit;
   // frontier: a seen open cell next to something unseen
   best = -1; bs = Infinity;
@@ -226,7 +231,9 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
       }
       if (cave.steps === 0 && attackers.length && playIf(run, 'hustle')) continue;
       // nothing in reach: close the distance (through unexplored ground if need be)
+      let cornered = false;
       if (cave.steps > 0 && attackers.length && forecast(cave, ctx).damage === 0) {
+        cornered = true; // set aside below if we do manage to close in
         const d = distances(cave, cave.pos);
         let best = -1, bd = Infinity;
         const here = Math.min(...foes.map((m) => manhattan(cave, m.cell, cave.pos)));
@@ -236,7 +243,10 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
         }
         if (best >= 0 && stepToward(run, best)) continue;
       }
-      break;
+      // a foe we cannot get at and that cannot hurt us is not worth dying in the dark for
+      const d = distances(cave, cave.pos);
+      const walledOff = foes.every((m) => !neighbors4(cave, m.cell).some((v) => d.has(v)));
+      if (!(walledOff || cornered) || forecast(cave, ctx).damage > 0 || cave.steps === 0) break;
     }
     // nobody about: explore
     const g = goal(run);

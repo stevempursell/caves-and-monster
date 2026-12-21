@@ -34,7 +34,7 @@ export const APP_LIST: AppDef[] = [
   A('streak', 'Streak', 'uncommon', 'Each creature you defeat in a cave: your attacks deal +1 there (max +4).', 'Day 1 of not being eaten.'),
   A('meshproto', 'Mesh Protocol', 'uncommon', 'Relays have +1 Power.', 'Redundancy is a love language.'),
   A('mohomaps', 'MohoMaps', 'uncommon', 'Every cave starts with the way down and all relays marked.', 'In 40 metres, squeeze left.'),
-  A('darkmode', 'Dark Mode', 'rare', 'The dark no longer hurts you, and in it your attacks deal +3.', 'Easier on the eyes. Harder on everything else.'),
+  A('darkmode', 'Dark Mode', 'rare', 'The dark only ever takes 1 HP a turn, and in it your attacks deal +3.', 'Easier on the eyes. Harder on everything else.'),
   A('airplane', 'Airplane Mode', 'rare', 'Start your turn on 0 Bars: +1 Energy and +1 Step.', 'Peace. Quiet. Violence.'),
   A('fivebars', 'Five Bar Club', 'rare', 'On 5 or more Bars, your attacks deal double.', 'Members only. You’ll know.', true),
   A('duplicate', 'Send Twice', 'rare', 'The first Tech card you play each turn triggers twice.', 'Did you get my message? Did you get my message?', true),

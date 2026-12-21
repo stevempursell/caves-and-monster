@@ -16,7 +16,7 @@ export interface ExplorerDef {
 export const EXPLORERS: ExplorerDef[] = [
   {
     id: 'surveyor', name: 'Dana Okafor', title: 'The Surveyor',
-    knack: 'Sure-Footed: Static Moss never slows you. Starts with 24 HP and 25 Quartz.',
+    knack: 'Sure-Footed: Static Moss never slows you. Starts with 25 Quartz.',
     bio: 'Geologist on the reopened Mohole rig. Was on the drill floor when the floor stopped being there.',
     kit: ['pickaxe', 'pickaxe', 'pickaxe', 'sling', 'sling', 'brace', 'brace', 'brace', 'flare', 'zap'],
     hp: 24, quartz: 25, unlock: 'Available from the start.', color: '#ffc35a',

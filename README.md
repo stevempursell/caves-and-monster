@@ -18,6 +18,7 @@ npm run dev        # http://localhost:5173, use a phone-sized viewport
 npm test           # unit tests
 npm run sim        # heuristic bot plays 40 descents: npx tsx tools/sim.ts [runs] [explorer] [pressure] [seed]
 npm run build && npm run e2e   # drives the built app through whole descents on emulated iPhones
+                   # flags: --shots, --device=iphone15pro|iphoneSE3, --seeds=a,b (replay a failure)
 npm run ios:sync   # build + copy into the Xcode project (then open on a Mac)
 ```
 

@@ -245,14 +245,13 @@ export const SpringScreen = simple((app, root) => {
 
 function statsBlock(app: App) {
   const run = app.run!;
-  const mins = Math.max(1, Math.round((Date.now() - run.stats.startedAt) / 60000));
   return h('div', { class: 'stats' },
     h('div', null, h('small', null, 'Score'), h('b', null, runScore(run))),
     h('div', null, h('small', null, 'Caves charted'), h('b', null, run.stats.caves)),
     h('div', null, h('small', null, 'Relays lit'), h('b', null, run.stats.relays)),
     h('div', null, h('small', null, 'Creatures'), h('b', null, run.stats.kills)),
     h('div', null, h('small', null, 'Hardest hit'), h('b', null, run.stats.bestHit)),
-    h('div', null, h('small', null, 'Time'), h('b', null, `${mins} min`)),
+    h('div', null, h('small', null, 'Packets'), h('b', null, run.lore.length)),
   );
 }
 

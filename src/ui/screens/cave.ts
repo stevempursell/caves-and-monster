@@ -225,7 +225,7 @@ export class CaveScreen implements Screen {
     const dark = cave.light <= 0;
     clear(this.statEl);
     this.statEl.append(
-      h('div', { class: `stat light ${dark ? 'dark' : cave.light <= 3 ? 'low' : ''}`, onTap: () => this.say(dark ? `The lamp is out. The dark deals ${cave.darkTurns + 1} at the end of this turn, and more each turn after.` : `Light ${cave.light}: your lamp burns down by 1 at the end of every turn. At 0 the dark starts taking HP.`) },
+      h('div', { class: `stat light ${dark ? 'dark' : cave.light <= 3 ? 'low' : ''}`, onTap: () => this.say(dark ? (this.app.run!.apps.includes('darkmode') ? 'The lamp is out. With Dark Mode the dark takes 1 HP at the end of every turn.' : `The lamp is out. The dark deals ${cave.darkTurns + 1} at the end of this turn, and more each turn after.`) : `Light ${cave.light}: your lamp burns down by 1 at the end of every turn. At 0 the dark starts taking HP.`) },
         h('small', null, 'LIGHT'), h('b', null, dark ? 'OUT' : String(cave.light))),
       h('div', { class: `stat bars ${bars === 0 ? 'none' : ''}`, onTap: () => this.say(bars ? `${bars} Bar${bars === 1 ? '' : 's'} where you stand. Tech cards multiply by this.` : 'No signal here. Tech cards will not work. Find a relay, or walk back into the glow.') },
         h('small', null, 'BARS'), meter, bars > 5 ? h('b', null, `+${bars - 5}`) : null),

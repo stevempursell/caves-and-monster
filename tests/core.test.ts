@@ -5,14 +5,14 @@ import { generateCave } from '../src/core/gen';
 import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
 import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend } from '../src/core/cave';
 import { defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
-import { newRun, chooseOption, finishCave, advance, installApp, shopBuy, takeRewardCard, takeRewardApp, runScore } from '../src/core/run';
+import { newRun, chooseOption, finishCave, advance, installApp, shopBuy, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
 import { CARDS, CARD_LIST, cardText } from '../src/core/content/cards';
 import { APP_LIST } from '../src/core/content/apps';
 import { CREATURES } from '../src/core/content/creatures';
 import { EXPLORERS } from '../src/core/content/explorers';
 import { STRATA } from '../src/core/content/strata';
 import type { CaveState } from '../src/core/types';
-import { botTurn } from '../src/core/bot';
+import { botTurn, nextAction } from '../src/core/bot';
 import { playRun } from '../tools/sim';
 
 const ctx = (apps: string[] = [], explorer = 'surveyor'): Ctx => ({ apps: new Set(apps), explorer, patch: 0 });
@@ -176,7 +176,9 @@ describe('moving and acting', () => {
     const dm = room([], ['darkmode']);
     dm.light = 1;
     endTurn(dm, ctx(['darkmode']), new Rng(1));
-    expect(dm.hp).toBe(20);
+    endTurn(dm, ctx(['darkmode']), new Rng(1));
+    endTurn(dm, ctx(['darkmode']), new Rng(1));
+    expect(dm.hp).toBe(17);
   });
   it('descends only from the way down', () => {
     const cave = room([]);
@@ -282,5 +284,38 @@ describe('run flow', () => {
     const p = migrateProfile({ v: 2, wins: 3, settings: { music: 0.1 } } as never);
     expect(p.wins).toBe(3);
     expect(p.settings.sfx).toBe(0.8);
+  });
+});
+
+describe('bot', () => {
+  it('names one legal action at a time without touching the run, until the cave ends', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    for (const seed of [11, 12, 13]) {
+      const run = newRun(profile, { explorer: 'surveyor', seed });
+      chooseOption(run, 0);
+      let n = 0;
+      while (run.cave!.phase === 'play' && n++ < 400) {
+        const before = JSON.stringify(run);
+        const a = nextAction(run);
+        expect(JSON.stringify(run)).toBe(before);
+        expect(a).not.toBeNull();
+        const res = a!.kind === 'tap' ? runTap(run, a!.cell) : a!.kind === 'play' ? runPlay(run, a!.i, a!.target) : a!.kind === 'end' ? runEndTurn(run) : runDescend(run);
+        expect(res.ok).toBe(true);
+      }
+      expect(run.cave!.phase).not.toBe('play');
+    }
+  });
+
+  it('opens a sealed shaft instead of waiting in the dark (regression)', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    const run = newRun(profile, { explorer: 'surveyor', seed: 2087317128 });
+    chooseOption(run, 0);
+    const cave = run.cave!;
+    expect(cave.quirk).toBe('gate');
+    cave.hp = cave.maxHp = 300;
+    for (let t = 0; t < 60 && cave.phase === 'play'; t++) botTurn(run);
+    expect(cave.phase).toBe('won');
   });
 });

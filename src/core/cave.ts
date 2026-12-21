@@ -845,7 +845,8 @@ function closeTurn(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
   if (cave.light > 0) cave.light--;
   if (cave.light <= 0) {
     cave.darkTurns++;
-    if (!ctx.apps.has('darkmode')) hurt(cave, ctx, cave.darkTurns, ev, { pierce: true, cause: 'the dark' });
+    // Dark Mode flattens the clock but never removes it: a run that cannot end is not a build, it is a bug
+    hurt(cave, ctx, ctx.apps.has('darkmode') ? 1 : cave.darkTurns, ev, { pierce: true, cause: 'the dark' });
   }
 }
 
