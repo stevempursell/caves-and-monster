@@ -1,0 +1,50 @@
+# Signs the app and uploads it to App Store Connect, where it appears in TestFlight. Only runs when started by
+# hand. Setup is in docs/RELEASE.md: four secrets in a GitHub environment called "testflight".
+name: TestFlight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: testflight
+jobs:
+  upload:
+    runs-on: macos-latest
+    environment: testflight
+    timeout-minutes: 45
+    steps:
+      - name: Check the secrets are there
+        env:
+          HAVE: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' && secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          if [ "$HAVE" != true ]; then echo "::error::Add ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID to the testflight environment (see docs/RELEASE.md)"; exit 1; fi
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
+      - run: npm run ios:sync
+      # archived unsigned, then signed once during export, so no development certificate is made on every run
+      - name: Archive
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -archivePath build/Dimwit.xcarchive \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet archive
+      - name: Sign and upload
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          key="$RUNNER_TEMP/asc.p8"; trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$KEY_P8" > "$key")
+          opts=build/export.plist
+          plutil -create xml1 $opts
+          plutil -insert method -string app-store-connect $opts
+          plutil -insert destination -string upload $opts
+          plutil -insert signingStyle -string automatic $opts
+          plutil -insert teamID -string "$TEAM_ID" $opts
+          plutil -insert manageAppVersionAndBuildNumber -bool false $opts
+          xcodebuild -exportArchive -archivePath build/Dimwit.xcarchive -exportOptionsPlist $opts -exportPath build/export \
+            -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"

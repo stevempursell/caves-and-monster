@@ -7,12 +7,19 @@ body { margin: 0; background: #000; }
 </style></head>
 <body>
 <script src="shaft.js"></script>
+<script src="gawkers.js"></script>
 <script>
 window.renderIcon = (S) => {
   const cv = document.createElement('canvas'); cv.width = cv.height = S; document.body.appendChild(cv);
   const c = cv.getContext('2d');
-  backdrop(c, S);
-  shaft(c, S, S * 0.5, S * 0.5, 1.12, 1747);
+  // Dana leaning over the hole, close enough to read at 60 px: one hat, one beam, two eyes
+  c.fillStyle = '#3a2f42'; c.fillRect(0, 0, S, S);
+  const cx = S * 0.62, cy = S * 0.36, a = 2.36, k = S / 300;
+  shaft(c, S * 1.62, cx, cy, 1, 1747, 'abyss');
+  const x = S * 0.27, y = S * 0.73;
+  lampBeam(c, cx, cy, S * 0.62, x, y, a + Math.PI / 2, k);
+  lurker(c, S * 0.645, S * 0.325, S * 1.85, [-0.3, 0.3]);
+  gawker(c, 'surveyor', x, y, a + Math.PI / 2, k, false);
   return cv.toDataURL('image/png');
 };
 
@@ -20,9 +27,13 @@ window.renderSplash = async (S) => {
   await document.fonts.load('100px Bungee'); await document.fonts.load('700 40px "Space Mono"');
   const cv = document.createElement('canvas'); cv.width = cv.height = S; document.body.appendChild(cv);
   const c = cv.getContext('2d');
-  backdrop(c, S);
   // phones show roughly the central 46% of this square: keep the lockup inside it
-  shaft(c, S, S * 0.5, S * 0.47, 0.3, 9001);
+  gawkers(c, S, S, S * 0.5, S * 0.45, S * 0.105, [['forager', -128], ['courier', -38], ['cantor', 42], ['surveyor', 132]], () => {
+    // fade the ground out so the edges match the game's own background on any screen shape
+    const g = c.createRadialGradient(S * 0.5, S * 0.45, S * 0.12, S * 0.5, S * 0.45, S * 0.3);
+    g.addColorStop(0, 'rgba(7,6,12,0)'); g.addColorStop(1, 'rgba(7,6,12,1)');
+    c.fillStyle = g; c.fillRect(0, 0, S, S);
+  });
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   c.font = `${Math.round(S * 0.05)}px Bungee`;
   c.lineWidth = S * 0.008; c.strokeStyle = '#0a0710'; c.lineJoin = 'round';

@@ -3,7 +3,7 @@
 const G_INK = '#0a0710';
 
 /** One explorer. Local space: the rim is at y = 0, the pit is toward +y, and the body lies away from it. */
-function gawker(c, id, x, y, ang, k) {
+function gawker(c, id, x, y, ang, k, phone = true) {
   const L = {
     surveyor: { skin: '#f0c9a0', top: '#3d7a8a', dark: '#2c5c69', legs: '#4a4668', boot: '#a9774a' },
     forager: { skin: '#cdb9d6', top: '#4f7a3a', dark: '#3b5e2b', legs: '#5a4a3a', boot: '#7a5a3c' },
@@ -52,7 +52,7 @@ function gawker(c, id, x, y, ang, k) {
   } else { // stole with resonant crystals
     for (const s of [-1, 1]) { rr(s * 44 - 13, -240, 26, 170, 8); ink('#ffd98a', 6); for (const b of [-206, -160, -114]) glow('#c88aff', 14, () => { poly([[s * 44, b - 13], [s * 44 + 8, b], [s * 44, b + 13], [s * 44 - 8, b]]); c.fillStyle = '#c88aff'; c.fill(); }); }
   }
-  if (id === 'surveyor') { // the phone, with suspiciously good reception
+  if (id === 'surveyor' && phone) { // the phone, with suspiciously good reception
     c.save(); c.translate(-102, 44); c.rotate(0.22);
     glow('#3df5ff', 34, () => { rr(-25, -42, 50, 84, 9); ink('#22243a'); });
     rr(-18, -34, 36, 68, 4); c.fillStyle = '#0f3a4a'; c.fill();
@@ -88,6 +88,22 @@ function gawker(c, id, x, y, ang, k) {
   c.restore();
 }
 
+/** Light going down and not coming back: a headlamp at the rim point (x, y), kept inside the hole. */
+function lampBeam(c, cx, cy, R0, x, y, ang, k) {
+  c.save(); c.beginPath(); c.arc(cx, cy, R0 * 0.93, 0, Math.PI * 2); c.clip();
+  c.translate(x, y); c.rotate(ang); c.globalCompositeOperation = 'screen';
+  const g = c.createLinearGradient(0, 40 * k, 0, R0 * 1.02); g.addColorStop(0, 'rgba(255,233,168,0.62)'); g.addColorStop(1, 'rgba(255,233,168,0)');
+  c.beginPath(); c.moveTo(-14 * k, 50 * k); c.lineTo(14 * k, 50 * k); c.lineTo(R0 * 0.36, R0 * 1.1); c.lineTo(-R0 * 0.36, R0 * 1.1); c.closePath(); c.fillStyle = g; c.fill(); c.restore();
+}
+
+/** Something down there is expecting you. `look` nudges the pupils, in units of the eye. */
+function lurker(c, cx, cy, R0, look = [0, -0.2]) {
+  c.save(); c.shadowColor = '#3df5ff'; c.shadowBlur = R0 * 0.1; c.fillStyle = '#3df5ff';
+  for (const s of [-1, 1]) { c.beginPath(); c.ellipse(cx + s * R0 * 0.062, cy + R0 * 0.02, R0 * 0.034, R0 * 0.044, 0, 0, Math.PI * 2); c.fill(); }
+  c.restore(); c.fillStyle = G_INK;
+  for (const s of [-1, 1]) { c.beginPath(); c.arc(cx + s * R0 * 0.062 + look[0] * R0 * 0.04, cy + R0 * 0.02 + look[1] * R0 * 0.04, R0 * 0.017, 0, Math.PI * 2); c.fill(); }
+}
+
 /** The whole scene. `who` is a list of [explorer, angle in degrees]; `shade` may darken the ground under them. */
 function gawkers(c, W, H, cx, cy, R0, who, shade) {
   const R = rng(4471);
@@ -110,19 +126,10 @@ function gawkers(c, W, H, cx, cy, R0, who, shade) {
   if (shade) shade();
   shaft(c, R0 / 0.47, cx, cy, 1, 1747, 'abyss');
   const k = R0 / 285;
-  // light going down and not coming back
   for (const [id, deg] of who) {
-    const a = (deg * Math.PI) / 180, x = cx + Math.cos(a) * R0, y = cy + Math.sin(a) * R0;
-    if (id !== 'surveyor') continue;
-    c.save(); c.beginPath(); c.arc(cx, cy, R0 * 0.93, 0, Math.PI * 2); c.clip();
-    c.translate(x, y); c.rotate(a + Math.PI / 2); c.globalCompositeOperation = 'screen';
-    const g = c.createLinearGradient(0, 40 * k, 0, R0 * 1.02); g.addColorStop(0, 'rgba(255,233,168,0.62)'); g.addColorStop(1, 'rgba(255,233,168,0)');
-    c.beginPath(); c.moveTo(-14 * k, 50 * k); c.lineTo(14 * k, 50 * k); c.lineTo(R0 * 0.36, R0 * 1.1); c.lineTo(-R0 * 0.36, R0 * 1.1); c.closePath(); c.fillStyle = g; c.fill(); c.restore();
+    const a = (deg * Math.PI) / 180;
+    if (id === 'surveyor') lampBeam(c, cx, cy, R0, cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, a + Math.PI / 2, k);
   }
-  // something down there is expecting you
-  c.save(); c.shadowColor = '#3df5ff'; c.shadowBlur = R0 * 0.1; c.fillStyle = '#3df5ff';
-  for (const s of [-1, 1]) { c.beginPath(); c.ellipse(cx + s * R0 * 0.062, cy + R0 * 0.02, R0 * 0.034, R0 * 0.044, 0, 0, Math.PI * 2); c.fill(); }
-  c.restore(); c.fillStyle = G_INK;
-  for (const s of [-1, 1]) { c.beginPath(); c.arc(cx + s * R0 * 0.062, cy + R0 * 0.012, R0 * 0.017, 0, Math.PI * 2); c.fill(); }
+  lurker(c, cx, cy, R0);
   for (const [id, deg] of who) { const a = (deg * Math.PI) / 180; gawker(c, id, cx + Math.cos(a) * R0 * 1.0, cy + Math.sin(a) * R0 * 1.0, a + Math.PI / 2, k); }
 }
