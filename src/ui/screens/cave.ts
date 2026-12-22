@@ -37,7 +37,7 @@ const HINTS: Hint[] = [
   },
   {
     id: 'cards', when: (s) => s.cave.stepsTaken > 0,
-    text: 'The cards below are your Kit. You draw 5 each turn and have 3 Energy to spend on them. When you are out of Steps and Energy, tap End Turn: both come back, and your lamp burns down by 1.',
+    text: 'The cards below are your Kit. You draw 5 each turn and have 3 Energy to spend on them. Tap a card twice to use it, or drag it onto the cave. End Turn brings Steps and Energy back, and your lamp burns down by 1. With Auto end ticked, the turn ends by itself when you have nothing left to do.',
   },
   {
     id: 'relay', when: (s) => s.cave.relays.some((r) => !r.on && s.cave.cells[r.cell].seen),
@@ -303,6 +303,22 @@ export class CaveScreen implements Screen {
       this.ctrlEl.append(btn(h('span', null, 'DESCEND', h('small', null, open ? 'leave this cave' : 'sealed: relays off')), () => this.descend(), 'descend', off || !open));
     }
     this.ctrlEl.append(end);
+    // on the way down the turn never ends by itself, and Descend needs the room
+    if (!onExit) {
+      const on = this.app.profile.settings.autoEnd;
+      this.ctrlEl.append(h('button', { class: `btn auto ${on ? 'on' : ''}`, role: 'checkbox', 'aria-checked': on ? 'true' : 'false', 'aria-label': 'Auto end turn', onTap: () => this.toggleAuto() },
+        h('i', null, on ? '✓' : ''), h('small', null, 'Auto end')));
+    }
+  }
+
+  private toggleAuto() {
+    const s = this.app.profile.settings;
+    s.autoEnd = !s.autoEnd;
+    this.app.saveProfile();
+    this.renderControls();
+    if (this.busy) return;
+    this.say(s.autoEnd ? 'Auto end is on: when you have nothing left to do, the turn ends by itself. Never if it would kill you.' : 'Auto end is off: every turn waits for you to tap End Turn.');
+    void this.autoEnd();
   }
 
   say(text: string) {
@@ -334,7 +350,7 @@ export class CaveScreen implements Screen {
     const onExit = cave.exit >= 0 && cave.pos === cave.exit;
     const text = onExit && exitOpen(cave) ? 'You are on the way down. Descend when you are ready.'
       : this.board.travel.size ? 'Tap a dot to walk. Tap a ring to keep walking; its number is the Light it costs.'
-      : hasMoves || playable ? 'Tap a dot to walk. Tap a card to use it. Tap anything to see what it is.'
+      : hasMoves || playable ? 'Tap a dot to walk. Tap a card, or drag it onto the cave, to use it.'
       : 'Nothing left to do this turn. End Turn.';
     this.info.appendChild(h('span', { class: 'muted' }, text));
   }
@@ -575,10 +591,13 @@ export class CaveScreen implements Screen {
     const idle = () => this.app.profile.settings.autoEnd && !this.hint && !this.board.forecast?.dead && nothingLeft(this.cave, this.ctx);
     if (!idle()) return;
     this.busy = true;
-    await sleep(380 * this.speed);
+    // say so before it happens, or the turn seems to end at random
+    this.say('Nothing left to do. Ending the turn…');
+    this.ctrlEl.querySelector('.end')?.classList.add('going');
+    await sleep(600 * this.speed);
     if (this.gone) return;
     this.busy = false;
-    if (this.modalOpen()) return;
+    if (this.modalOpen() || !idle()) return this.renderAll();
     await this.act(() => runEndTurn(this.run), true);
   }
 

@@ -284,6 +284,30 @@ describe('run flow', () => {
     const p = migrateProfile({ v: 2, wins: 3, settings: { music: 0.1 } } as never);
     expect(p.wins).toBe(3);
     expect(p.settings.sfx).toBe(0.8);
+    expect(p.history).toEqual([]); // saves from before the score list
+  });
+  it('keeps every finished descent, and updates a win that carries on into Endless', () => {
+    const profile = defaultProfile();
+    const a = newRun(profile, { explorer: 'surveyor', seed: 3 });
+    a.stats.startedAt = 1; a.stats.caves = 2; a.cause = 'a Cave Spider'; a.phase = 'over';
+    reportRun(profile, a);
+    const b = newRun(profile, { explorer: 'surveyor', seed: 4 });
+    b.stats.startedAt = 2; b.stats.caves = 13; b.stratum = 4; b.phase = 'victory';
+    reportRun(profile, b);
+    expect(profile.history.map((r) => r.at)).toEqual([2, 1]);
+    expect(profile.history[1]).toMatchObject({ score: runScore(a), caves: 2, cause: 'a Cave Spider' });
+    const won = profile.history[0].score;
+    b.endless = true; b.stratum = 6; b.stats.caves = 16; b.phase = 'over';
+    reportRun(profile, b);
+    expect(profile.history.length).toBe(2);
+    expect(profile.history[0]).toMatchObject({ won: true, caves: 16 });
+    expect(profile.history[0].score).toBeGreaterThan(won);
+    expect(profile.bestScore).toBe(profile.history[0].score);
+    expect(profile.runs).toBe(2);
+    const quit = newRun(profile, { explorer: 'surveyor', seed: 5 });
+    quit.stats.startedAt = 3; quit.phase = 'over';
+    reportRun(profile, quit); // abandoned before doing anything
+    expect(profile.history.length).toBe(2);
   });
 });
 

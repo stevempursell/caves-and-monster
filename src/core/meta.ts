@@ -1,4 +1,4 @@
-import type { Profile, RunState } from './types';
+import type { Profile, RunRecord, RunState } from './types';
 import { CORE, runScore } from './run';
 import { CARDS } from './content/cards';
 import { APPS } from './content/apps';
@@ -21,6 +21,7 @@ export function defaultProfile(): Profile {
     runs: 0,
     deepest: 0,
     bestScore: 0,
+    history: [],
     explorerWins: {},
     dailyBest: {},
     tutorialDone: false,
@@ -50,7 +51,25 @@ export function depthCleared(run: RunState): number {
   return run.stratum;
 }
 
+const HISTORY_MAX = 500;
+
+/** Add the run to the score list, or update its entry (an endless descent carries on after its win is filed). */
+function record(profile: Profile, run: RunState) {
+  const score = runScore(run);
+  if (!score) return;
+  const r: RunRecord = { at: run.stats.startedAt, score, explorer: run.explorer, stratum: run.stratum, caves: run.stats.caves };
+  if (run.phase === 'victory' || run.endless) r.won = true;
+  if (run.daily) r.daily = run.daily;
+  if (run.patch) r.patch = run.patch;
+  if (run.cause) r.cause = run.cause;
+  const i = profile.history.findIndex((x) => x.at === r.at);
+  if (i >= 0) profile.history[i] = r;
+  else profile.history = [r, ...profile.history].slice(0, HISTORY_MAX);
+  profile.bestScore = Math.max(profile.bestScore, score);
+}
+
 export function reportRun(profile: Profile, run: RunState): Unlock[] {
+  record(profile, run);
   if (run.reported) return [];
   run.reported = true;
   const won = run.phase === 'victory' || run.endless;
@@ -58,7 +77,6 @@ export function reportRun(profile: Profile, run: RunState): Unlock[] {
   const score = runScore(run);
   profile.runs++;
   profile.deepest = Math.max(profile.deepest, depth);
-  profile.bestScore = Math.max(profile.bestScore, score);
   for (const l of run.lore) if (!profile.lore.includes(l) && LORE_BY_ID[l]) profile.lore.push(l);
   for (const g of run.photos) if (!profile.guide.includes(g) && CREATURES[g]) profile.guide.push(g);
   profile.tutorialDone = true;

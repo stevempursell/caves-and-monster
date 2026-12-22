@@ -5,7 +5,8 @@ import { STRATA } from '../../core/content/strata';
 import { CARDS, CARD_LIST } from '../../core/content/cards';
 import { APP_LIST } from '../../core/content/apps';
 import { CREATURE_LIST } from '../../core/content/creatures';
-import { PATCHES } from '../../core/run';
+import { CORE, PATCHES } from '../../core/run';
+import type { RunRecord } from '../../core/types';
 import { todayKey } from '../../core/meta';
 import { hashString } from '../../core/rng';
 import { audio } from '../../audio/audio';
@@ -70,6 +71,59 @@ function backdrop(): { el: HTMLCanvasElement; stop: () => void } {
   return { el: cv, stop: () => cancelAnimationFrame(raf) };
 }
 
+const place = (r: RunRecord) => (r.stratum > CORE ? `Endless ${r.stratum - CORE}` : r.won ? 'Surfaced' : STRATA[r.stratum].name);
+const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+/** The last few descents, under the title menu. Tapping it opens the whole list. */
+function recentScores(app: App) {
+  const p = app.profile;
+  if (!p.bestScore) return null;
+  return h('button', { class: 'recent', 'aria-label': 'All scores', onTap: () => app.go('scores') },
+    h('div', { class: 'recent-top' }, h('span', null, 'Best ', h('b', null, p.bestScore.toLocaleString())), h('span', null, 'All scores ›')),
+    p.history.slice(0, 3).map((r) => h('div', { class: 'recent-row' }, h('b', { class: r.score === p.bestScore ? 'top' : '' }, r.score.toLocaleString()), h('span', null, place(r)), h('small', null, day(r.at)))),
+  );
+}
+
+export class ScoresScreen implements Screen {
+  app: App;
+  byScore = false;
+  constructor(app: App) { this.app = app; }
+  mount(root: HTMLElement) {
+    const app = this.app;
+    const p = app.profile;
+    const page = h('div', { class: 'page scores' });
+    root.appendChild(page);
+    const render = () => {
+      page.innerHTML = '';
+      const list = this.byScore ? [...p.history].sort((a, b) => b.score - a.score) : p.history;
+      const tab = (label: string, on: boolean) => btn(label, () => { this.byScore = on; render(); }, this.byScore === on ? 'tab on' : 'tab');
+      page.append(
+        h('div', { class: 'hud' }, btn('‹ Back', () => app.go('title'), 'ghost small')),
+        h('h2', null, 'Scores'),
+        h('div', { class: 'stats' },
+          h('div', null, h('small', null, 'Best'), h('b', null, p.bestScore.toLocaleString())),
+          h('div', null, h('small', null, 'Descents'), h('b', null, p.runs)),
+          h('div', null, h('small', null, 'Surfaced'), h('b', null, p.wins)),
+        ),
+        h('div', { class: 'tabs' }, tab('Latest', false), tab('Highest', true)),
+        h('div', { class: 'score-list' }, list.map((r) => {
+          const ex = EXPLORERS.find((e) => e.id === r.explorer);
+          return h('div', { class: `score ${r.score === p.bestScore ? 'top' : ''}` },
+            h('b', null, r.score.toLocaleString()),
+            h('div', null,
+              h('span', null, place(r), h('small', null, ` · ${r.caves} cave${r.caves === 1 ? '' : 's'}${r.daily ? ' · Daily' : ''}${r.patch && !r.daily ? ` · ${PATCHES[r.patch]?.name ?? ''}` : ''}`)),
+              h('small', null, h('i', { style: `color:${ex?.color ?? ''}` }, ex?.name ?? ''), r.cause ? `, lost to ${r.cause}` : ''),
+            ),
+            h('small', null, day(r.at)),
+          );
+        })),
+      );
+      if (p.history.length < p.runs) page.append(h('p', { class: 'muted center' }, 'Earlier descents were not written down.'));
+    };
+    render();
+  }
+}
+
 export class TitleScreen implements Screen {
   app: App;
   bd: { el: HTMLCanvasElement; stop: () => void } | null = null;
@@ -105,6 +159,7 @@ export class TitleScreen implements Screen {
           btn('Archive', () => app.go('archive'), 'ghost'),
           btn('Settings', () => app.go('settings'), 'ghost'),
         ),
+        recentScores(app),
       ),
       h('div', { class: 'foot' }, `v${VERSION}${EDITION === 'freemium' && !p.full ? ' · Free edition' : ''} · surfaced ${p.wins}× · ${p.lore.length}/${ALL_LORE.length} packets`),
     ));
@@ -225,7 +280,7 @@ export class SettingsScreen implements Screen {
       input.addEventListener('change', () => { app.saveProfile(); audio.unlock(); audio.sfx('pay', 3); });
       return h('label', { class: 'setting' }, h('span', null, label), input);
     };
-    const toggle = (label: string, key: 'haptics' | 'reduceMotion' | 'fast' | 'autoEnd', hint: string) => {
+    const toggle = (label: string, key: 'haptics' | 'reduceMotion' | 'fast', hint: string) => {
       const el = h('div', { class: `setting toggle ${s[key] ? 'on' : ''}` }, h('span', null, label, h('small', null, hint)), h('i'));
       bindTap(el, () => { s[key] = !s[key]; el.classList.toggle('on', s[key]); app.applySettings(); app.saveProfile(); });
       return el;
@@ -237,7 +292,6 @@ export class SettingsScreen implements Screen {
       slider('Sound effects', 'sfx'),
       toggle('Haptics', 'haptics', 'Vibration feedback'),
       toggle('Reduce motion', 'reduceMotion', 'Less shake and fewer particles'),
-      toggle('Auto end turn', 'autoEnd', 'End the turn when there is nothing left to do'),
       toggle('Fast turns', 'fast', 'Speed up creature and card animations'),
       btn('How to Play', () => howToModal(), 'wide'),
       btn('Replay intro', () => app.go('intro'), 'wide ghost'),

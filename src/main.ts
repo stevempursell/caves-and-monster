@@ -2,7 +2,7 @@ import './style.css';
 import { App } from './ui/app';
 import { nativeBoot } from './platform/platform';
 import { clearIconCache } from './render/icons';
-import { TitleScreen, IntroScreen, SetupScreen, SettingsScreen, ArchiveScreen } from './ui/screens/menus';
+import { TitleScreen, IntroScreen, SetupScreen, SettingsScreen, ArchiveScreen, ScoresScreen } from './ui/screens/menus';
 import { CaveScreen } from './ui/screens/cave';
 import { RouteScreen, RewardScreen, ShopScreen, EventScreen, SpringScreen, OverScreen, VictoryScreen, PaywallScreen } from './ui/screens/runscreens';
 
@@ -15,6 +15,7 @@ async function main() {
     setup: (a) => new SetupScreen(a),
     settings: (a) => new SettingsScreen(a),
     archive: (a) => new ArchiveScreen(a),
+    scores: (a) => new ScoresScreen(a),
     cave: (a) => new CaveScreen(a),
     route: RouteScreen,
     reward: RewardScreen,

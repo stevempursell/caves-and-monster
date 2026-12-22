@@ -212,6 +212,21 @@ export interface RunState {
   reported?: boolean;
 }
 
+/** One finished descent, for the score list. */
+export interface RunRecord {
+  /** when the descent began; also tells descents apart */
+  at: number;
+  score: number;
+  explorer: string;
+  /** stratum reached; past the Core it counts endless depth */
+  stratum: number;
+  caves: number;
+  won?: boolean;
+  daily?: string;
+  patch?: number;
+  cause?: string;
+}
+
 export interface Profile {
   v: number;
   explorers: string[];
@@ -225,6 +240,8 @@ export interface Profile {
   runs: number;
   deepest: number; // strata cleared in the best run
   bestScore: number;
+  /** finished descents, newest first */
+  history: RunRecord[];
   explorerWins: Record<string, number>;
   dailyBest: Record<string, number>;
   tutorialDone: boolean;

@@ -62,6 +62,8 @@ async function tapCell(page, cell) {
 }
 
 async function dismissOverlays(page) {
+  // the 'data packet recovered' note floats over the cave for five seconds and takes taps meant for the cells under it
+  await page.evaluate(() => document.querySelectorAll('.lore-pop').forEach((e) => e.remove()));
   for (let k = 0; k < 6; k++) {
     const intro = page.locator('.cave-intro:not(.out)');
     if (await intro.count()) { await intro.first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(120); continue; }

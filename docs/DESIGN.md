@@ -47,7 +47,7 @@ phone in your pocket) works, and where it does not.
 4. End the turn: creatures you have woken act, your lamp burns down by 1, you draw a new hand.
    While nothing is awake you do not press End Turn to walk: tap any lit cell, see its price in Light, and
    keep walking. The walk stops when something wakes, a packet turns up, or a turn would cost HP. A turn
-   with nothing left to do ends itself (Settings: *Auto end turn*).
+   with nothing left to do ends itself (the *Auto end* checkbox beside End Turn).
 5. Stand on the way down and descend. Or stay to loot caches, crack geodes, recover data packets,
    and switch on relays, while the lamp runs down. At **0 Light** the dark deals 1, then 2, then 3…
 

@@ -4,8 +4,6 @@ import { chooseOption, takeRewardCard, takeRewardApp, advance, shopBuy, shopRero
 import { QUIRKS, STRATA } from '../../core/content/strata';
 import { CREATURES } from '../../core/content/creatures';
 import { EVENT_BY_ID } from '../../core/content/events';
-import { EXPLORER_BY_ID } from '../../core/content/explorers';
-import { LORE_BY_ID } from '../../core/content/lore';
 import { iconURL } from '../../render/icons';
 import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
@@ -243,27 +241,28 @@ export const SpringScreen = simple((app, root) => {
   render();
 });
 
-function statsBlock(app: App) {
-  const run = app.run!;
-  return h('div', { class: 'stats' },
-    h('div', null, h('small', null, 'Score'), h('b', null, runScore(run))),
-    h('div', null, h('small', null, 'Caves charted'), h('b', null, run.stats.caves)),
-    h('div', null, h('small', null, 'Relays lit'), h('b', null, run.stats.relays)),
-    h('div', null, h('small', null, 'Creatures'), h('b', null, run.stats.kills)),
-    h('div', null, h('small', null, 'Hardest hit'), h('b', null, run.stats.bestHit)),
-    h('div', null, h('small', null, 'Packets'), h('b', null, run.lore.length)),
+/** The score, large, with everything else on one line. Call after finishRun, which files it. */
+function scoreBlock(app: App) {
+  const run = app.run!, p = app.profile, st = run.stats;
+  const score = runScore(run);
+  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
+  return h('div', { class: 'final' },
+    h('small', null, 'Score'),
+    h('b', null, score.toLocaleString()),
+    score > 0 && score >= p.bestScore ? (p.history.length > 1 ? h('span', { class: 'best' }, 'New best!') : null) : h('span', { class: 'muted' }, `Best ${p.bestScore.toLocaleString()}`),
+    h('span', { class: 'muted' }, [n(st.caves, 'cave'), n(st.relays, 'relay'), n(st.kills, 'creature')].join(' · ')),
   );
 }
 
 function unlocksBlock(app: App) {
   const u = app.lastUnlocks;
   app.lastUnlocks = [];
-  const lore = app.run!.lore;
-  if (!u.length && !lore.length) return null;
-  const kind = { explorer: 'NEW EXPLORER', patch: 'NEW DIFFICULTY', card: 'NEW CARD IN THE POOL', app: 'NEW APP IN THE POOL' } as const;
+  const packets = app.run!.lore.length;
+  if (!u.length && !packets) return null;
+  const kind = { explorer: 'New explorer', patch: 'New difficulty', card: 'New card', app: 'New app' } as const;
   return h('div', { class: 'unlocks' },
-    u.map((x) => h('div', { class: 'unlock' }, h('small', null, kind[x.kind]), h('b', null, x.name), h('span', { class: 'muted' }, x.why))),
-    lore.length ? h('div', { class: 'unlock lore' }, h('small', null, 'DATA PACKETS RECOVERED'), h('b', null, `${lore.length} new`), h('span', { class: 'muted' }, lore.map((l) => LORE_BY_ID[l]?.title).filter(Boolean).slice(0, 3).join(' · '))) : null,
+    u.map((x) => h('div', { class: 'unlock' }, h('small', null, kind[x.kind]), h('b', null, x.name))),
+    packets ? h('div', { class: 'unlock lore' }, h('small', null, 'To read in the Archive'), h('b', null, `${packets} data packet${packets === 1 ? '' : 's'}`)) : null,
   );
 }
 
@@ -272,15 +271,13 @@ export const OverScreen = simple((app, root) => {
   app.finishRun();
   app.menuTheme();
   audio.sfx('modem');
-  const ex = EXPLORER_BY_ID[run.explorer];
-  const depth = run.stratum > CORE ? `Endless ${run.stratum - CORE}` : STRATA[Math.min(run.stratum, CORE)].name;
   root.appendChild(h('div', { class: 'page over' },
     h('h1', { class: 'glitch' }, 'LIGHTS OUT'),
-    h('p', { class: 'muted' }, `${ex.name} was lost to ${run.cause ?? 'the deep'} in ${depth}. The Mohofolk will find the phone. They always do. “Poor dimwit,” they will say, and mean it kindly.`),
-    statsBlock(app),
+    h('p', { class: 'dimwit' }, 'What a dimwit.'),
+    scoreBlock(app),
     unlocksBlock(app),
     h('div', { class: 'row' },
-      btn('Descend Again', () => { app.run = null; app.go('setup'); }, 'primary'),
+      btn('Descend Again', () => { app.run = null; app.go('setup'); }, 'primary again'),
       btn('Title', () => { app.run = null; app.go('title'); }, 'ghost'),
     ),
   ));
@@ -295,7 +292,7 @@ export const VictoryScreen = simple((app, root) => {
     h('h1', null, 'GOING UP'),
     h('p', null, 'You typed a reply and held your phone against the Root. Every relay in the Moho came on at once. Then the floor began, very gently, to rise.'),
     h('p', { class: 'muted' }, 'It was a lift the whole time. They built a lift, and waited ten thousand years for someone to say: come up.'),
-    statsBlock(app),
+    scoreBlock(app),
     unlocksBlock(app),
     h('div', { class: 'row' },
       btn('Go Back Down (Endless)', () => { continueEndless(run); app.saveRunNow(); app.goRun(); }, 'primary'),
