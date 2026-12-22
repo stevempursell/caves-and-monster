@@ -4,7 +4,7 @@ import { Rng } from '../src/core/rng';
 import { generateCave } from '../src/core/gen';
 import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
 import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
-import { defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
+import { UNLOCK_HINT, defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
 import { newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
 import { CARDS, CARD_LIST, FUSIONS, cardText, partnerHeld } from '../src/core/content/cards';
 import { APP_LIST, appText } from '../src/core/content/apps';
@@ -45,6 +45,7 @@ describe('content', () => {
     for (const c of CARD_LIST) expect(cardText(c.id, true)).not.toMatch(/\{/);
     expect(new Set(APP_LIST.map((a) => a.id)).size).toBe(APP_LIST.length);
     for (const a of APP_LIST) expect(new Set(a.levels).size).toBe(a.levels.length);
+    expect(Object.keys(UNLOCK_HINT).sort()).toEqual([...CARD_LIST, ...APP_LIST].filter((d) => d.locked).map((d) => d.id).sort());
     for (const f of FUSIONS) for (const id of f.from!) { expect(CARDS[id].fam, f.id).toBe(f.fam); expect(CARDS[id].from).toBeUndefined(); expect(CARDS[id].locked).toBeFalsy(); }
     expect(new Set(FUSIONS.map((f) => [...f.from!].sort().join())).size).toBe(FUSIONS.length);
     for (const e of EXPLORERS) for (const id of e.kit) expect(CARDS[id], `${e.id}:${id}`).toBeTruthy();

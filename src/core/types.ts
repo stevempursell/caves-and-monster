@@ -249,6 +249,8 @@ export interface Profile {
   lore: string[];
   /** fusions discovered */
   fusions: string[];
+  /** one-time lessons already shown */
+  tips: string[];
   /** creatures documented in the field guide */
   guide: string[];
   maxPatch: number;

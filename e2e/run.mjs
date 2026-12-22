@@ -75,6 +75,12 @@ async function dismissOverlays(page) {
   }
 }
 
+let lessons = 0;
+async function closeLesson(page) {
+  const b = page.locator('.modal-back.in .lesson .btn');
+  if (await b.count()) { await b.first().click(); lessons++; await page.waitForTimeout(300); }
+}
+
 let totalWalks = 0, arrived = 0;
 /** Play the current cave to its end through the UI. Returns the number of actions taken. */
 async function playCave(page, assisted, shot) {
@@ -148,6 +154,7 @@ async function playRun(page, tag, assisted, shot) {
     await page.waitForTimeout(120);
     const p = await phase(page);
     if (!seen.has(p)) { seen.add(p); await page.waitForTimeout(500); await shot(`${tag}-${p}`); }
+    await closeLesson(page);
     if (p === 'route') {
       // prefer stops we have not seen yet, to cover every screen
       const kinds = await page.evaluate(() => window.__app.run.options.map((o) => o.kind));
@@ -163,6 +170,7 @@ async function playRun(page, tag, assisted, shot) {
       if (!done) { fail(`${tag}: cave ${caves} did not finish: ${JSON.stringify(await dump(page))}`); await shot('NOT-FINISHED'); return { caves, seen: [...seen], end: 'stuck' }; }
     } else if (p === 'reward') {
       await page.waitForSelector('.choices .card, .choices .btn.primary', { timeout: 8000 });
+      await closeLesson(page);
       const card = page.locator('.choices .card');
       if (await card.count()) {
         await card.first().click();
@@ -317,6 +325,15 @@ for (const [name, dev] of DEVICES) {
   for (const t of ['Creatures', 'Cards', 'Apps', 'Records']) {
     await page.locator('.tabs .tab', { hasText: t }).click();
     await page.waitForTimeout(250);
+    if (t === 'Cards' || t === 'Apps') {
+      const cards = page.locator('.archive .card:not(.back)');
+      if (await cards.count() < 20) fail(`${name}: the ${t} tab shows too few cards`);
+      await cards.first().click();
+      if (!(await page.locator('.modal-back.in .big-card .card').count())) await page.waitForTimeout(400);
+      if (!(await page.locator('.modal-back.in .big-card .card').count())) fail(`${name}: tapping a card in ${t} did not open it`);
+      await page.locator('.modal-back.in .btn').last().click();
+      await page.waitForTimeout(300);
+    }
     await shot(`archive-${t.toLowerCase()}`);
   }
   await page.locator('.hud .btn').click();
@@ -329,6 +346,8 @@ for (const [name, dev] of DEVICES) {
   await ctx.close();
 }
 
+console.log(`  lessons shown: ${lessons}`);
+if (lessons !== 2 * DEVICES.length) fail(`expected two lessons per player, saw ${lessons}`);
 console.log(`  fused at the bazaar: ${fusedCount}`);
 if (!fusedCount) fail('no fusion was ever made');
 console.log(`  long walks: ${totalWalks}, arrived ${arrived} (the rest were interrupted)`);

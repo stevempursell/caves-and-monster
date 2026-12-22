@@ -17,6 +17,7 @@ export function defaultProfile(): Profile {
     lore: [],
     guide: [],
     fusions: [],
+    tips: [],
     maxPatch: 0,
     wins: 0,
     runs: 0,
@@ -127,6 +128,17 @@ export function checkUnlocks(profile: Profile, r: { won: boolean; patch: number;
   }
   return out;
 }
+
+/** What the Archive says about a locked card or app. Keep in step with the conditions above. */
+export const UNLOCK_HINT: Record<string, string> = {
+  overgrowth: 'Make 2 descents.',
+  feedback: 'Get past the Hoarder.',
+  meshnet: 'Reach the Resonant Choir.',
+  surge: 'Reach the Core.',
+  backup: 'Make 3 descents.',
+  fivebars: 'Chart 6 caves in one descent.',
+  duplicate: 'Reach the surface.',
+};
 
 export function todayKey(d = new Date()): string {
   const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');

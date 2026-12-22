@@ -17,12 +17,14 @@ import { CORE, ctxOf, finishCave, runDescend, runEndTurn, runPlay, runTap, type 
 import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
 import { h, btn, clear, toast, modal, sleep, confirmModal } from '../dom';
-import { Q, appStrip, cardInfo, costPips, famStyle, hpPill, kitModal, mobInfo, pauseMenu } from '../common';
+import { Q, appStrip, costPips, famStyle, hpPill, kitModal, mobInfo, pauseMenu, showCard } from '../common';
 
 interface Hint {
   id: string;
   when: (s: CaveScreen) => boolean;
-  text: string;
+  text: string | ((s: CaveScreen) => string);
+  /** shown once per player, tutorial or not */
+  tip?: string;
   /** cells to ring on the board */
   mark?: (s: CaveScreen) => number[];
   /** the hint closes by itself once this is true */
@@ -40,8 +42,12 @@ const HINTS: Hint[] = [
     text: 'The cards below are your Kit. You draw 5 each turn and have 3 Energy to spend on them. Tap a card twice to use it, or drag it onto the cave. End Turn brings Steps and Energy back, and your lamp burns down by 1. With Auto end ticked, the turn ends by itself when you have nothing left to do.',
   },
   {
-    id: 'chain', when: (s) => Object.values(s.cave.chain ?? {}).some((n) => n >= 2),
-    text: 'You played two cards of one colour in a turn. That sets off a bonus, and each colour has its own: Lamp draws a card, Force hits harder, Signal adds a Bar, Spore spreads Poison. A card that would do it is ringed.',
+    id: 'chain', tip: 'ring', when: (s) => !!s.ringed(),
+    text: (s) => {
+      const f = FAMILIES[CARDS[s.ringed()!.id].fam];
+      return `See the glowing ring on ${CARDS[s.ringed()!.id].name}? It is the same colour as the card you just played. The second card of a colour each turn sets off a bonus. For ${f.name}: ${f.chain}.`;
+    },
+    done: (s) => !s.ringed(),
   },
   {
     id: 'relay', when: (s) => s.cave.relays.some((r) => !r.on && s.cave.cells[r.cell].seen),
@@ -377,7 +383,7 @@ export class CaveScreen implements Screen {
         if (!down || dragging) return;
         long = true;
         const c = this.cave.hand[i];
-        if (c) { const m = modal(h('div', null, cardInfo(c.id, c.up), btn('Close', () => m.close(), 'ghost wide'))); }
+        if (c) showCard(c.id, c.up, this.app.profile.fusions);
       }, 480);
     });
     el.addEventListener('pointermove', (e) => {
@@ -782,20 +788,26 @@ export class CaveScreen implements Screen {
     this.app.goRun();
   }
 
+  /** a card in hand that would set off its colour's bonus right now */
+  ringed() {
+    return this.cave.hand.find((c) => chainReady(this.cave, c.id) && !cardBlocked(this.cave, this.ctx, c));
+  }
+
   // ---------------- first-run hints ----------------
   checkHints(): void {
-    if (!this.run.flags.tutorial || this.ended) return;
+    if (this.ended) return;
     if (this.hint) {
       if (this.hint.done?.(this)) this.closeHint();
       else { this.board.highlight = this.hint.mark?.(this) ?? []; return; }
     }
-    const next = HINTS.find((x) => !this.run.flags['hint:' + x.id] && x.when(this));
+    const next = HINTS.find((x) => (x.tip ? !this.app.profile.tips.includes(x.tip) : this.run.flags.tutorial) && !this.run.flags['hint:' + x.id] && x.when(this));
     if (!next) return;
     this.run.flags['hint:' + next.id] = 1;
     if (next.done?.(this)) return this.checkHints();
+    if (next.tip) { this.app.profile.tips.push(next.tip); this.app.saveProfile(); }
     this.hint = next;
     this.board.highlight = next.mark?.(this) ?? [];
-    this.hintEl = h('div', { class: 'tut' }, h('p', null, next.text), btn('Got it', () => { this.closeHint(); this.checkHints(); }, 'primary small'));
+    this.hintEl = h('div', { class: 'tut' }, h('p', null, typeof next.text === 'string' ? next.text : next.text(this)), btn('Got it', () => { this.closeHint(); this.checkHints(); }, 'primary small'));
     this.el.appendChild(this.hintEl);
   }
 

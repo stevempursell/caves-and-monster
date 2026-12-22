@@ -61,7 +61,8 @@ export function cardCard(id: string, up = false, opts: { onTap?: () => void; cls
     h('div', { class: 'card-name' }, d.name, up ? h('span', { class: 'up' }, '+') : null),
     h('div', { class: 'card-tag' }, cardTag(id, up)),
     h('div', { class: 'card-text' }, cardText(id, up)),
-    partner ? h('div', { class: 'card-fuse' }, `Fuses with your ${CARDS[partner].name}`) : null,
+    partner ? h('div', { class: 'card-fuse' }, `Fuses with your ${CARDS[partner].name}`)
+      : opts.offer && partnersOf(id).length ? h('div', { class: 'card-fuse later' }, `Pairs with ${partnersOf(id).map((x) => CARDS[x.with].name).join(' or ')}`) : null,
     h('div', { class: 'card-foot' }, h('span', null, d.rarity === 'starter' ? 'basic' : d.rarity), opts.price !== undefined ? h('b', { class: 'card-price' }, `${Q}${opts.price}`) : null),
   );
 }
@@ -88,14 +89,11 @@ function fuseLines(id: string, known: string[]) {
   return ps.length ? h('p', { class: 'fuses' }, fuseIcon(id), ' Fuses with ', ps.map((x, i) => [i ? ', or ' : '', h('b', null, CARDS[x.with].name), known.includes(x.into) ? ` into ${CARDS[x.into].name}` : '']), '.') : null;
 }
 
+/** The card itself, then what does not fit on it. */
 export function cardInfo(id: string, up = false, known: string[] = []) {
   const d = CARDS[id];
-  return h('div', { class: 'info-block', style: famStyle(d.fam) },
-    h('div', { class: 'info-head' },
-      h('img', { src: iconURL('card', id, 96), alt: '' }),
-      h('div', null, h('b', null, d.name, up ? ' +' : ''), h('small', null, `${cardTag(id, up)} · ${cardCost(id, up)} Energy`)),
-    ),
-    h('p', null, cardText(id, up)),
+  return h('div', { class: 'big-card', style: famStyle(d.fam) },
+    cardCard(id, up),
     d.type === 'tech' ? h('p', { class: 'muted' }, 'Tech runs on signal: unplayable at 0 Bars.') : null,
     !up && cardText(id, true) !== cardText(id) ? h('p', { class: 'muted' }, `Upgraded: ${cardText(id, true)}`) : null,
     h('p', { class: 'fam-line' }, famIcon(d.fam), h('b', null, FAMILIES[d.fam].name), ` · second one in a turn: ${FAMILIES[d.fam].chain}.`),
@@ -106,15 +104,50 @@ export function cardInfo(id: string, up = false, known: string[] = []) {
 
 export function appInfo(id: string, level = 0) {
   const d = APPS[id];
-  return h('div', { class: 'info-block', style: famStyle(d.fam) },
-    h('div', { class: 'info-head' },
-      h('img', { src: iconURL('app', id, 96, d.rarity), alt: '' }),
-      h('div', null, h('b', null, d.name), h('small', null, `${d.rarity} app · Passive${level ? ` · level ${level} of ${d.levels.length}` : ''}`)),
-    ),
-    d.levels.map((t, i) => h('p', { class: level && i !== level - 1 ? 'muted' : '' }, d.levels.length > 1 ? h('b', null, `${i + 1}  `) : null, t)),
+  return h('div', { class: 'big-card', style: famStyle(d.fam) },
+    appCard(id, { level: level || 1 }),
+    d.levels.length > 1 ? h('div', { class: 'levels' }, d.levels.map((t, i) => h('p', { class: level === i + 1 ? 'on' : 'muted' }, h('b', null, `Level ${i + 1}`), t))) : null,
+    d.levels.length > 1 ? h('p', { class: 'muted' }, 'Find it again to raise its level.') : null,
     d.fam ? h('p', { class: 'fam-line' }, famIcon(d.fam), `Helps ${FAMILIES[d.fam].name} cards.`) : null,
     h('p', { class: 'flavor' }, d.flavor),
   );
+}
+
+/** A face-down card for something not found yet. `from`: the pair a hidden fusion is made of. */
+export function cardBack(o: { fam?: Family; from?: [string, string]; hint: string }) {
+  return h('div', { class: 'card back', style: famStyle(o.fam) },
+    o.fam ? h('div', { class: 'card-marks' }, famIcon(o.fam)) : null,
+    o.from ? h('img', { class: 'card-icon', src: fuseURL(o.from[0], false), alt: '' }) : h('div', { class: 'card-icon unknown' }, '?'),
+    h('div', { class: 'card-name' }, '???'),
+    h('div', { class: 'card-tag' }, o.from ? 'Not made yet' : 'Locked'),
+    h('div', { class: 'card-text' }, o.hint),
+  );
+}
+
+// ---------------- teaching: the same pictures in the lessons, How to Play and the Archive ----------------
+export const chainLegend = () => h('div', { class: 'legend' }, (Object.keys(FAMILIES) as Family[]).map((f) =>
+  h('div', { style: famStyle(f) }, famIcon(f), h('b', null, FAMILIES[f].name), h('span', null, FAMILIES[f].chain))));
+
+export const fuseLegend = () => h('div', { class: 'legend' },
+  h('div', { style: famStyle('force') }, h('img', { class: 'fuse-mark', src: fuseURL('pickaxe', false), alt: 'Hollow diamonds' }), h('span', null, 'Has a partner somewhere. The Archive lists every pair.')),
+  h('div', { style: famStyle('force') }, h('img', { class: 'fuse-mark held', src: fuseURL('pickaxe', true), alt: 'Filled diamonds' }), h('span', null, 'You hold its partner. Ready to fuse.')));
+
+const CHAIN_TEXT = 'Colour and symbol show what a card works with. Play two of one colour in a turn and the second sets off a bonus:';
+const FUSE_TEXT = 'Some pairs of one colour fuse into a single, stronger card. Look for the linked diamonds:';
+const FUSE_WHERE = 'Fuse at the Bazaar, or at a Warm Spring instead of resting. Both cards are used up.';
+
+const LESSONS = {
+  chain: () => [h('h3', null, 'Cards come in four colours'), h('p', null, CHAIN_TEXT), chainLegend()],
+  fuse: () => [h('h3', null, 'Two cards can become one'),
+    h('div', { class: 'fuse-eq', style: famStyle('force') }, (['pickaxe', '+', 'rebar', '=', 'jackhammer']).map((x) => (CARDS[x] ? h('img', { src: iconURL('card', x, 128), alt: CARDS[x].name }) : h('b', null, x)))),
+    h('p', null, FUSE_TEXT), fuseLegend(), h('p', { class: 'muted' }, FUSE_WHERE)],
+};
+/** Show a lesson once per player, the first time it matters. */
+export function lesson(app: App, id: keyof typeof LESSONS) {
+  if (app.profile.tips.includes(id)) return;
+  app.profile.tips.push(id);
+  app.saveProfile();
+  const m = modal(h('div', { class: 'lesson' }, LESSONS[id](), btn('Got it', () => m.close(), 'primary wide')));
 }
 
 export function mobInfo(id: string, known = true) {
@@ -133,8 +166,8 @@ export function showApp(id: string, level = 0) {
   const m = modal(h('div', null, appInfo(id, level), btn('Close', () => m.close(), 'ghost wide')));
 }
 
-export function showCard(id: string, up = false) {
-  const m = modal(h('div', null, cardInfo(id, up), btn('Close', () => m.close(), 'ghost wide')));
+export function showCard(id: string, up = false, known: string[] = []) {
+  const m = modal(h('div', null, cardInfo(id, up, known), btn('Close', () => m.close(), 'ghost wide')));
 }
 
 export function appStrip(run: RunState) {
@@ -228,8 +261,9 @@ export function howToModal() {
       h('ol', null,
         h('li', null, h('b', null, 'Find the way down. '), 'Each cave is dark until you walk it. Tap a lit cell to move; every cell costs a Step. While nothing is awake you can tap farther: you keep walking, and the number on the cell is the Light it costs.'),
         h('li', null, h('b', null, 'Play your Kit. '), 'You draw 5 cards a turn and have 3 Energy. Gear works anywhere.'),
-        h('li', null, h('b', null, 'Match colours. '), 'The second card of a colour each turn sets off a bonus. Blue: +1 Bar. Orange: attacks +2. Yellow: draw a card. Green: poisoned creatures get 1 more.'),
-        h('li', null, h('b', null, 'Fuse cards. '), 'Cards with linked diamonds have a partner. The diamonds are filled when you hold it. Fuse the pair at the Bazaar or a Warm Spring.'),
+        h('li', null, h('b', null, 'Match colours. '), CHAIN_TEXT, chainLegend()),
+        h('li', null, h('b', null, 'Fuse cards. '), FUSE_TEXT, fuseLegend(), FUSE_WHERE),
+        h('li', null, h('b', null, 'Collect apps. '), 'Apps are passive: installed once, always on. Find the same one again and it gains a level.'),
         h('li', null, h('b', null, 'Follow the signal. '), 'Relays in the walls fill the cave with the Hum. Tech cards hit harder the more Bars you stand in, and do nothing at 0.'),
         h('li', null, h('b', null, 'Read the cave. '), 'Creatures show what they will do next. Red cells cost you HP if you end the turn there. Nothing is hidden.'),
         h('li', null, h('b', null, 'Mind the lamp. '), 'Light burns down every turn. When it is gone, the dark starts taking HP.'),

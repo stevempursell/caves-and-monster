@@ -7,7 +7,7 @@ export type Family = 'signal' | 'force' | 'lamp' | 'spore';
 export const FAMILIES: Record<Family, { name: string; color: string; chain: string }> = {
   signal: { name: 'Signal', color: '#3df5ff', chain: '+1 Bar this turn' },
   force: { name: 'Force', color: '#ff8a3d', chain: 'your attacks deal +2 this turn' },
-  lamp: { name: 'Lamp', color: '#ffd84a', chain: 'draw 1' },
+  lamp: { name: 'Lamp', color: '#ffd84a', chain: 'draw a card' },
   spore: { name: 'Spore', color: '#9dff5c', chain: 'every poisoned creature gets 1 more Poison' },
 };
 export type Target =

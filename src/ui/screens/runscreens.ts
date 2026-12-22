@@ -1,5 +1,6 @@
 import type { App, Screen } from '../app';
 import type { CaveOption } from '../../core/types';
+import { partnerHeld } from '../../core/content/cards';
 import { chooseOption, takeRewardCard, takeRewardApp, advance, shopBuy, shopReroll, shopRemove, shopUpgrade, shopMeal, MEAL_HEAL, leaveNode, springRest, SPRING_HEAL, springUpgrade, springFuse, shopFuse, fuseCost, fusionsIn, appLevel, canLevel, resolveEvent, eventChoiceAvailable, currentStep, continueEndless, runScore, CORE, stratumIndex } from '../../core/run';
 import { QUIRKS, STRATA } from '../../core/content/strata';
 import { CREATURES } from '../../core/content/creatures';
@@ -9,7 +10,7 @@ import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
 import { EDITION, FREE_STRATA, hasFullGame, store } from '../../platform/store';
 import { h, btn, toast, sleep } from '../dom';
-import { runHeader, stratumBanner, cardCard, appCard, kitModal, fuseModal, replaceAppModal, Q } from '../common';
+import { runHeader, stratumBanner, cardCard, appCard, kitModal, fuseModal, replaceAppModal, lesson, Q } from '../common';
 
 const simple = (fn: (app: App, root: HTMLElement) => void) => (app: App): Screen => ({ mount: (root) => fn(app, root) });
 
@@ -114,8 +115,11 @@ export const RewardScreen = simple((app, root) => {
       for (const id of rw.cards) row.appendChild(cardCard(id, false, { kit: run.kit, offer: true, onTap: () => { takeRewardCard(run, id); audio.sfx('buy'); done(); } }));
       choices.appendChild(row);
       choices.appendChild(btn(`Skip (+${Q}5)`, () => { takeRewardCard(run, null); done(); }, 'ghost'));
+      if (!app.profile.tips.includes('chain')) lesson(app, 'chain');
+      else if (rw.cards.some((id) => partnerHeld(id, run.kit)) || fusionsIn(run).length) lesson(app, 'fuse');
     } else {
       choices.appendChild(h('p', { class: 'prompt' }, 'Something new is installing itself on your phone'));
+      choices.appendChild(h('p', { class: 'muted' }, 'Apps are passive: always on. Find one again to raise its level.'));
       const row = h('div', { class: 'card-row' });
       for (const id of rw.apps) {
         row.appendChild(appCard(id, {
@@ -185,6 +189,7 @@ export const ShopScreen = simple((app, root) => {
     );
   };
   render();
+  if (fusionsIn(run).length) lesson(app, 'fuse');
 });
 
 export const EventScreen = simple((app, root) => {
@@ -247,6 +252,7 @@ export const SpringScreen = simple((app, root) => {
     );
   };
   render();
+  if (fusionsIn(run).length) lesson(app, 'fuse');
 });
 
 /** The score, large, with everything else on one line. Call after finishRun, which files it. */

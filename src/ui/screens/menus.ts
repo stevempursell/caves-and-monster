@@ -7,12 +7,12 @@ import { APP_LIST } from '../../core/content/apps';
 import { CREATURE_LIST } from '../../core/content/creatures';
 import { CORE, PATCHES } from '../../core/run';
 import type { RunRecord } from '../../core/types';
-import { todayKey } from '../../core/meta';
+import { todayKey, UNLOCK_HINT } from '../../core/meta';
 import { hashString } from '../../core/rng';
 import { audio } from '../../audio/audio';
 import { EDITION, hasFullGame } from '../../platform/store';
 import { h, btn, confirmModal, modal, sleep, bindTap } from '../dom';
-import { cardInfo, appInfo, mobInfo, howToModal, TITLE } from '../common';
+import { appCard, cardBack, cardCard, chainLegend, fuseLegend, showApp, showCard, mobInfo, howToModal, TITLE } from '../common';
 import { iconURL } from '../../render/icons';
 
 const FAM_ORDER = Object.keys(FAMILIES);
@@ -337,20 +337,27 @@ export class ArchiveScreen implements Screen {
       } else if (this.tab === 'cards') {
         body.appendChild(h('p', { class: 'muted' }, `Cards of one colour work together, and some pairs fuse. ${p.fusions.length}/${FUSIONS.length} fusions discovered.`));
         const order = [...CARD_LIST].sort((a, b) => FAM_ORDER.indexOf(a.fam) - FAM_ORDER.indexOf(b.fam) || Number(!!a.from) - Number(!!b.from));
-        let fam = '';
+        body.append(h('div', { class: 'info-block' }, h('b', null, 'Second card of a colour in a turn'), chainLegend()), h('div', { class: 'info-block' }, h('b', null, 'Linked diamonds'), fuseLegend()));
+        let fam = '', grid = h('div');
         for (const d of order) {
-          if (d.fam !== fam) { fam = d.fam; body.appendChild(h('h4', { style: `color:${FAMILIES[d.fam].color}` }, FAMILIES[d.fam].name)); }
+          if (d.fam !== fam) {
+            fam = d.fam;
+            body.append(h('h4', { style: `color:${FAMILIES[d.fam].color}` }, FAMILIES[d.fam].name), grid = h('div', { class: 'card-grid' }));
+          }
           if (d.from && !p.fusions.includes(d.id)) {
-            body.appendChild(h('div', { class: 'info-block locked' }, h('b', null, `${CARDS[d.from[0]].name} + ??? = ???`)));
+            grid.appendChild(cardBack({ fam: d.fam, from: d.from, hint: `${CARDS[d.from[0]].name} + ${CARDS[d.from[1]].name}` }));
             continue;
           }
           const locked = d.locked && !p.cards.includes(d.id);
-          body.appendChild(locked ? h('div', { class: 'info-block locked' }, h('b', null, '??? (locked card)')) : cardInfo(d.id, false, p.fusions));
+          grid.appendChild(locked ? cardBack({ fam: d.fam, hint: UNLOCK_HINT[d.id] }) : cardCard(d.id, false, { onTap: () => showCard(d.id, false, p.fusions) }));
         }
       } else if (this.tab === 'apps') {
+        body.appendChild(h('p', { class: 'muted' }, 'Apps are passive: installed once, always on. Find one again to raise its level. Tap one to see every level.'));
+        const grid = h('div', { class: 'card-grid' });
+        body.appendChild(grid);
         for (const d of APP_LIST) {
           const locked = d.locked && !p.apps.includes(d.id);
-          body.appendChild(locked ? h('div', { class: 'info-block locked' }, h('b', null, '??? (locked app)')) : appInfo(d.id));
+          grid.appendChild(locked ? cardBack({ hint: UNLOCK_HINT[d.id] }) : appCard(d.id, { onTap: () => showApp(d.id) }));
         }
       } else {
         const rec = (k: string, v: string | number) => h('div', null, h('small', null, k), h('b', null, v));
