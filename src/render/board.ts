@@ -34,6 +34,8 @@ export class BoardView {
   valid = new Set<number>();
   /** what a tap would do with no card selected */
   moves = new Map<number, TapAction>();
+  /** cells you could keep walking to over several quiet turns, with the turns it takes */
+  travel = new Map<number, number>();
   /** HP you would lose ending the turn on each reachable cell */
   danger = new Map<number, number>();
   forecast: Forecast | null = null;
@@ -426,6 +428,15 @@ export class BoardView {
 
     // where you can walk / what you can use
     if (!this.valid.size) {
+      for (const [i, turns] of this.travel) {
+        if (this.moves.has(i)) continue;
+        const [x, y] = pos(i);
+        const cx = x + cs / 2, cy = y + cs / 2;
+        c.strokeStyle = hexA(this.pal.warm, 0.45);
+        c.lineWidth = 1.5;
+        c.beginPath(); c.arc(cx, cy, cs * 0.07, 0, Math.PI * 2); c.stroke();
+        text(`${turns}`, x + cs * 0.82, y + cs * 0.2, cs * 0.2, this.pal.warm);
+      }
       for (const [i, a] of this.moves) {
         const [x, y] = pos(i);
         const cx = x + cs / 2, cy = y + cs / 2;

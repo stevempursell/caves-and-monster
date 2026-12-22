@@ -964,3 +964,69 @@ export function createCave(o: CaveOpts, rng: Rng, ctx: Ctx): CaveState {
   beginTurn(cave, ctx, rng, ev);
   return cave;
 }
+
+// ---------------------------------------------------------------- walking on across quiet turns
+
+/** Shortest routes over lit ground, in whole turns: turns to end first, then Steps used in the last one. */
+function routes(cave: CaveState, ctx: Ctx) {
+  const best = new Map<number, { turns: number; left: number }>([[cave.pos, { turns: 0, left: cave.steps }]]);
+  const prev = new Map<number, number>();
+  const better = (a: { turns: number; left: number }, b: { turns: number; left: number }) => a.turns < b.turns || (a.turns === b.turns && a.left > b.left);
+  const open = [cave.pos];
+  while (open.length) {
+    open.sort((a, b) => (better(best.get(a)!, best.get(b)!) ? -1 : 1));
+    const u = open.shift()!;
+    const at = best.get(u)!;
+    for (const v of neighbors4(cave, u)) {
+      if (!free(cave, v) || !cave.cells[v].seen) continue;
+      const c = enterCost(cave, ctx, v);
+      if (c > cave.maxSteps) continue;
+      const n = c <= at.left ? { turns: at.turns, left: at.left - c } : { turns: at.turns + 1, left: cave.maxSteps - c };
+      if (best.has(v) && !better(n, best.get(v)!)) continue;
+      best.set(v, n);
+      prev.set(v, u);
+      open.push(v);
+    }
+  }
+  return { best, prev };
+}
+
+/** Nothing is awake, and ending the turn right here would cost no HP. */
+export function quietTurn(cave: CaveState, ctx: Ctx): boolean {
+  return cave.phase === 'play' && !cave.mobs.some((m) => m.awake) && forecast(cave, ctx).damage === 0;
+}
+
+/**
+ * Lit cells out of reach this turn that you could simply keep walking to, with the turns (and so the
+ * Light) it takes. Empty as soon as anything is awake: from then on every turn is yours to end.
+ */
+export function travelMap(cave: CaveState, ctx: Ctx): Map<number, number> {
+  const out = new Map<number, number>();
+  if (cave.phase !== 'play' || cave.mobs.some((m) => m.awake)) return out;
+  if (cave.steps === 0 && !quietTurn(cave, ctx)) return out;
+  for (const [cell, r] of routes(cave, ctx).best) if (r.turns > 0 && r.turns < cave.light) out.set(cell, r.turns);
+  return out;
+}
+
+/** Where to walk with the Steps left this turn on the way to `target`: the current cell if the turn must end first, -1 if there is no way. */
+export function travelLeg(cave: CaveState, ctx: Ctx, target: number): number {
+  const { best, prev } = routes(cave, ctx);
+  if (!best.has(target)) return -1;
+  const path: number[] = [];
+  for (let c = target; c !== cave.pos; c = prev.get(c)!) path.unshift(c);
+  let leg = cave.pos;
+  for (const c of path) {
+    if (best.get(c)!.turns > 0) break;
+    // never rest on a vent on the way past it
+    if (c === target || cave.cells[c].t !== 'vent') leg = c;
+  }
+  return leg;
+}
+
+/** True when the only thing left to do is end the turn. */
+export function nothingLeft(cave: CaveState, ctx: Ctx): boolean {
+  if (cave.phase !== 'play' || (cave.pos === cave.exit && exitOpen(cave))) return false;
+  if (tapActions(cave, ctx).size) return false;
+  const sig = computeSignal(cave, ctx);
+  return !cave.hand.some((c) => !cardBlocked(cave, ctx, c, sig));
+}

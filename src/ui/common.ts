@@ -196,7 +196,7 @@ export function howToModal() {
     h('div', { class: 'howto' },
       h('h3', null, 'How to Play'),
       h('ol', null,
-        h('li', null, h('b', null, 'Find the way down. '), 'Each cave is dark until you walk it. Tap a lit cell to move; every cell costs a Step.'),
+        h('li', null, h('b', null, 'Find the way down. '), 'Each cave is dark until you walk it. Tap a lit cell to move; every cell costs a Step. While nothing is awake you can tap farther: you keep walking, and the number on the cell is the Light it costs.'),
         h('li', null, h('b', null, 'Play your Kit. '), 'You draw 5 cards a turn and have 3 Energy. Gear works anywhere.'),
         h('li', null, h('b', null, 'Follow the signal. '), 'Relays in the walls fill the cave with the Hum. Tech cards hit harder the more Bars you stand in, and do nothing at 0.'),
         h('li', null, h('b', null, 'Read the cave. '), 'Creatures show what they will do next. Red cells cost you HP if you end the turn there. Nothing is hidden.'),

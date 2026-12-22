@@ -230,5 +230,5 @@ export interface Profile {
   tutorialDone: boolean;
   introSeen: boolean;
   full: boolean; // full-game entitlement
-  settings: { music: number; sfx: number; haptics: boolean; reduceMotion: boolean; fast: boolean };
+  settings: { music: number; sfx: number; haptics: boolean; reduceMotion: boolean; fast: boolean; autoEnd: boolean };
 }

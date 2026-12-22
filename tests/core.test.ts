@@ -3,7 +3,7 @@ import { fmtData, fmtMult } from '../src/core/format';
 import { Rng } from '../src/core/rng';
 import { generateCave } from '../src/core/gen';
 import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
-import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend } from '../src/core/cave';
+import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
 import { defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
 import { newRun, chooseOption, finishCave, advance, installApp, shopBuy, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
 import { CARDS, CARD_LIST, cardText } from '../src/core/content/cards';
@@ -284,6 +284,51 @@ describe('run flow', () => {
     const p = migrateProfile({ v: 2, wins: 3, settings: { music: 0.1 } } as never);
     expect(p.wins).toBe(3);
     expect(p.settings.sfx).toBe(0.8);
+  });
+});
+
+describe('walking on across quiet turns', () => {
+  it('offers far cells with their price in Light, and arrives in exactly that many turns', () => {
+    const cave = room(['brace']);
+    const far = 1 * 7 + 3; // six cells up, three Steps a turn
+    expect(tapActions(cave, ctx()).has(far)).toBe(false);
+    expect(travelMap(cave, ctx()).get(far)).toBe(1);
+    const light = cave.light, hp = cave.hp;
+    for (let k = 0; k < 10 && cave.pos !== far; k++) {
+      const leg = travelLeg(cave, ctx(), far);
+      if (leg !== cave.pos) expect(tapCell(cave, ctx(), new Rng(1), leg).ok).toBe(true);
+      else { expect(quietTurn(cave, ctx())).toBe(true); endTurn(cave, ctx(), new Rng(1)); }
+    }
+    expect(cave.pos).toBe(far);
+    expect(cave.light).toBe(light - 1);
+    expect(cave.hp).toBe(hp);
+  });
+  it('is off as soon as anything is awake, and never walks the lamp out', () => {
+    const cave = room(['brace']);
+    cave.light = 1;
+    expect(travelMap(cave, ctx()).size).toBe(0);
+    cave.light = 10;
+    expect(travelMap(cave, ctx()).size).toBeGreaterThan(0);
+    cave.mobs.push(makeMob(cave, ctx(), 'grub', 1 * 7 + 1, true));
+    expect(travelMap(cave, ctx()).size).toBe(0);
+    expect(quietTurn(cave, ctx())).toBe(false);
+  });
+  it('does not stop on a steam vent on the way past', () => {
+    const cave = room(['brace']);
+    for (let x = 1; x < 6; x++) if (x !== 3) cave.cells[4 * 7 + x].t = 'rock';
+    cave.cells[4 * 7 + 3].t = 'vent'; // the third Step of the only way north
+    const leg = travelLeg(cave, ctx(), 1 * 7 + 3);
+    expect(leg).toBe(5 * 7 + 3);
+  });
+  it('knows when only End Turn is left', () => {
+    const cave = room(['brace']);
+    expect(nothingLeft(cave, ctx())).toBe(false);
+    cave.steps = 0;
+    expect(nothingLeft(cave, ctx())).toBe(false); // Brace is still playable
+    cave.energy = 0;
+    expect(nothingLeft(cave, ctx())).toBe(true);
+    cave.pos = cave.exit;
+    expect(nothingLeft(cave, ctx())).toBe(false); // Descend is
   });
 });
 
