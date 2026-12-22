@@ -224,7 +224,7 @@ export class SettingsScreen implements Screen {
       input.addEventListener('change', () => { app.saveProfile(); audio.unlock(); audio.sfx('pay', 3); });
       return h('label', { class: 'setting' }, h('span', null, label), input);
     };
-    const toggle = (label: string, key: 'haptics' | 'reduceMotion' | 'fast', hint: string) => {
+    const toggle = (label: string, key: 'haptics' | 'reduceMotion' | 'fast' | 'autoEnd', hint: string) => {
       const el = h('div', { class: `setting toggle ${s[key] ? 'on' : ''}` }, h('span', null, label, h('small', null, hint)), h('i'));
       bindTap(el, () => { s[key] = !s[key]; el.classList.toggle('on', s[key]); app.applySettings(); app.saveProfile(); });
       return el;
@@ -236,6 +236,7 @@ export class SettingsScreen implements Screen {
       slider('Sound effects', 'sfx'),
       toggle('Haptics', 'haptics', 'Vibration feedback'),
       toggle('Reduce motion', 'reduceMotion', 'Less shake and fewer particles'),
+      toggle('Auto end turn', 'autoEnd', 'End the turn when there is nothing left to do'),
       toggle('Fast turns', 'fast', 'Speed up creature and card animations'),
       btn('How to Play', () => howToModal(), 'wide'),
       btn('Replay intro', () => app.go('intro'), 'wide ghost'),

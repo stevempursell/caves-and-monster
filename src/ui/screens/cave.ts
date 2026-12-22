@@ -9,7 +9,8 @@ import { EXPLORER_BY_ID } from '../../core/content/explorers';
 import { LORE_BY_ID } from '../../core/content/lore';
 import { computeSignal } from '../../core/signal';
 import {
-  aimedCells, cardBlocked, deployAt, exitOpen, forecast, mobAt, needsTarget, playerBars, relayAt, tapActions, validTargets,
+  aimedCells, cardBlocked, deployAt, exitOpen, forecast, mobAt, needsTarget, nothingLeft, playerBars, quietTurn, relayAt, tapActions,
+  travelLeg, travelMap, validTargets,
   type CaveEvent,
 } from '../../core/cave';
 import { CORE, ctxOf, finishCave, runDescend, runEndTurn, runPlay, runTap, type RunActResult } from '../../core/run';
@@ -31,7 +32,7 @@ interface Hint {
 const HINTS: Hint[] = [
   {
     id: 'move', when: () => true,
-    text: 'You fell a long way. Your lamp shows the cave around you. Tap a glowing dot to walk there. Each cell costs a Step, and you get 3 every turn.',
+    text: 'You fell a long way. Your lamp shows the cave around you. Tap a glowing dot to walk there. Each cell costs a Step, and you get 3 every turn. While nothing is awake you can tap a farther cell and keep walking: its number is the Light that costs.',
     done: (s) => s.cave.stepsTaken > 0,
   },
   {
@@ -72,6 +73,10 @@ export class CaveScreen implements Screen {
   sel = -1;
   busy = false;
   ended = false;
+  /** left the screen: any walk or animation still in flight must not touch the run */
+  gone = false;
+  walking = false;
+  stopWalk = false;
   shownHp = 0;
   info!: HTMLElement;
   handEl!: HTMLElement;
@@ -134,6 +139,7 @@ export class CaveScreen implements Screen {
   }
 
   unmount() {
+    this.gone = true;
     this.board.stop();
     this.ro?.disconnect();
     this.endDrag();
@@ -177,6 +183,7 @@ export class CaveScreen implements Screen {
     b.refresh(ctx);
     b.valid.clear();
     b.moves.clear();
+    b.travel.clear();
     b.danger.clear();
     b.aimed = aimedCells(cave);
     b.forecast = null;
@@ -188,6 +195,7 @@ export class CaveScreen implements Screen {
       return;
     }
     b.moves = tapActions(cave, ctx);
+    b.travel = travelMap(cave, ctx);
     for (const [cell, a] of b.moves) {
       if (a.kind !== 'move') continue;
       const d = forecast(cave, ctx, cell).damage;
@@ -321,10 +329,11 @@ export class CaveScreen implements Screen {
       return;
     }
     if (cave.phase !== 'play') return;
-    const hasMoves = this.board.moves.size > 0;
+    const hasMoves = this.board.moves.size > 0 || this.board.travel.size > 0;
     const playable = cave.hand.some((c) => !cardBlocked(cave, this.ctx, c));
     const onExit = cave.exit >= 0 && cave.pos === cave.exit;
     const text = onExit && exitOpen(cave) ? 'You are on the way down. Descend when you are ready.'
+      : this.board.travel.size ? 'Tap a dot to walk. Tap a ring to keep walking; its number is the Light it costs.'
       : hasMoves || playable ? 'Tap a dot to walk. Tap a card to use it. Tap anything to see what it is.'
       : 'Nothing left to do this turn. End Turn.';
     this.info.appendChild(h('span', { class: 'muted' }, text));
@@ -405,6 +414,7 @@ export class CaveScreen implements Screen {
   }
 
   tapCell(cell: number) {
+    if (this.walking) { this.stopWalk = true; return; }
     if (this.busy || this.cave.phase !== 'play') return;
     audio.unlock();
     if (this.sel >= 0) {
@@ -413,6 +423,7 @@ export class CaveScreen implements Screen {
       return this.inspectCell(cell);
     }
     if (this.board.moves.has(cell)) return void this.act(() => runTap(this.run, cell));
+    if (this.board.travel.has(cell)) return void this.walkTo(cell);
     this.inspectCell(cell);
   }
 
@@ -549,12 +560,52 @@ export class CaveScreen implements Screen {
     if (turnEnd) audio.sfx('whoosh');
     await this.animate(res.events);
     this.shownHp = this.cave.hp;
+    if (this.gone) return;
     this.busy = false;
     this.handleLore(res.lore);
     for (const id of res.guide) toast(`Field guide: ${CREATURES[id].name}`, 'good');
     this.renderAll();
     if (this.cave.phase !== 'play') return this.finish();
     this.checkHints();
+    if (!turnEnd && !this.walking) await this.autoEnd();
+  }
+
+  /** Nothing playable, nowhere to go: end the turn without asking. Never when it would be fatal. */
+  private async autoEnd() {
+    const idle = () => this.app.profile.settings.autoEnd && !this.hint && !this.board.forecast?.dead && nothingLeft(this.cave, this.ctx);
+    if (!idle()) return;
+    this.busy = true;
+    await sleep(380 * this.speed);
+    if (this.gone) return;
+    this.busy = false;
+    if (this.modalOpen()) return;
+    await this.act(() => runEndTurn(this.run), true);
+  }
+
+  private modalOpen() {
+    return !!document.querySelector('.modal-back');
+  }
+
+  /** Keep walking toward a lit cell, ending quiet turns on the way. Stops the moment anything changes. */
+  async walkTo(target: number) {
+    if (this.busy || this.ended) return;
+    this.walking = true;
+    this.stopWalk = false;
+    const lore = this.run.lore.length, hint = this.hint;
+    // a relay, a creature or a hazard can close the way, so the route is worked out afresh every leg
+    for (let k = 0; k < 40; k++) {
+      const cave = this.cave, ctx = this.ctx;
+      if (this.gone || this.ended || this.stopWalk || cave.phase !== 'play' || cave.pos === target) break;
+      if (this.modalOpen() || (this.hint && this.hint !== hint) || this.run.lore.length > lore || cave.mobs.some((m) => m.awake)) break;
+      const leg = travelLeg(cave, ctx, target);
+      if (leg < 0) break;
+      if (leg !== cave.pos) await this.act(() => runTap(this.run, leg));
+      else if (quietTurn(cave, ctx)) await this.act(() => runEndTurn(this.run), true);
+      else break;
+    }
+    this.walking = false;
+    if (this.gone || this.ended) return;
+    await this.autoEnd();
   }
 
   async animate(events: CaveEvent[]) {
@@ -699,6 +750,7 @@ export class CaveScreen implements Screen {
     if (won) haptic.success(); else haptic.warning();
     audio.intensity = 0.1;
     await sleep(won ? 1100 : 1700);
+    if (this.gone) return; // quit to title meanwhile: Continue picks the result up from the save
     finishCave(this.run);
     if (this.run.phase === 'over') this.app.finishRun();
     this.app.saveRunNow();

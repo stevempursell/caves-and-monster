@@ -26,7 +26,7 @@ export function defaultProfile(): Profile {
     tutorialDone: false,
     introSeen: false,
     full: false,
-    settings: { music: 0.6, sfx: 0.8, haptics: true, reduceMotion: false, fast: false },
+    settings: { music: 0.6, sfx: 0.8, haptics: true, reduceMotion: false, fast: false, autoEnd: true },
   };
 }
 
