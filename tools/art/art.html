@@ -26,8 +26,12 @@ window.renderSplash = async (S) => {
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   c.font = `${Math.round(S * 0.05)}px Bungee`;
   c.lineWidth = S * 0.008; c.strokeStyle = '#0a0710'; c.lineJoin = 'round';
-  c.strokeText('MOHOLE', S * 0.5, S * 0.68);
-  c.fillStyle = '#f2eefa'; c.fillText('MOHOLE', S * 0.5, S * 0.68);
+  c.strokeText('DIMWIT', S * 0.5, S * 0.68);
+  // the first half is dim, the second is lit
+  const left = S * 0.5 - c.measureText('DIMWIT').width / 2;
+  c.textAlign = 'left';
+  c.fillStyle = '#8d84ab'; c.fillText('DIM', left, S * 0.68);
+  c.fillStyle = '#3df5ff'; c.fillText('WIT', left + c.measureText('DIM').width, S * 0.68);
   return cv.toDataURL('image/png');
 };
 </script>

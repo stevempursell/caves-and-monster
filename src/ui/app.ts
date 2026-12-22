@@ -13,6 +13,7 @@ export interface Screen {
   resume?(): void;
 }
 
+// The game was called Mohole when these keys were first used; renaming them would lose existing saves.
 const PROFILE_KEY = 'mohole.profile.v2';
 const RUN_KEY = 'mohole.run.v2';
 

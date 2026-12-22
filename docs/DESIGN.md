@@ -1,6 +1,7 @@
-# MOHOLE: design document
+# DIMWIT: design document
 
-*Working title. One web search found no existing game with this name; that is not a trademark clearance.*
+*Formerly Mohole, dropped because another game uses it. The shaft is still the Mohole and its people are still
+the Mohofolk, who call anyone who falls in a dimwit. The name has not been trademark-cleared.*
 
 ## Pitch
 

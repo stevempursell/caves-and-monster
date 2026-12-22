@@ -1,4 +1,4 @@
-# Mohole: marketing kit
+# Dimwit: marketing kit
 
 Everything here describes the game as it is in this repository. Numbers come from the content files.
 Anything not yet decided is marked **TBD**; do not fill those in with guesses.
@@ -65,6 +65,7 @@ Alternates:
 - A deck, a lamp, and a very long way down.
 - They have been listening to us for a century. Now they would like a word.
 - Bring a lamp. They already have your number.
+- Your lamp is dim. So was the plan.
 
 ---
 
@@ -76,13 +77,13 @@ apps or platforms, so none of this copy does.
 **Name** (30 max)
 
 ```
-Mohole: Cave Roguelike
+Dimwit: Cave Roguelike
 ```
 
 **Subtitle** (30 max)
 
 ```
-A deck, a lamp, the way down
+The only way out is down
 ```
 
 **Promotional text** (170 max; can be changed without a new build)
@@ -102,7 +103,7 @@ deckbuilder,cards,turn-based,strategy,tactics,dungeon,underground,offline,roguel
 ```
 You are a survey geologist. The drill floor gave way. You have landed somewhere that should be solid rock, your lamp still works, and your phone has just joined a network called MOHO_Guest.
 
-Mohole is a turn-based deckbuilding roguelike set in a civilization that has lived under the Earth's crust for ten thousand years. The only way out is down.
+Dimwit is a turn-based deckbuilding roguelike set in a civilization that has lived under the Earth's crust for ten thousand years. The only way out is down.
 
 EVERY CAVE IS A DECISION
 • Each turn: three Steps, three Energy, a hand of five cards.
@@ -172,7 +173,7 @@ Underneath the crust is **the Moho**: five strata of people who have lived down 
 years and learned everything they know about the surface from radio leaking through the rock.
 Your phone has full signal. The only way out is down.
 
-**Mohole** is a turn-based deckbuilding roguelike played one small dark cave at a time.
+**Dimwit** is a turn-based deckbuilding roguelike played one small dark cave at a time.
 
 ### How it plays
 
@@ -226,13 +227,13 @@ I fell down a borehole and found a civilization that has been listening to our r
 
 They have relays in the walls, a bazaar with loyalty points, and a ministry made of basalt.
 
-Mohole: a deckbuilding cave crawl for iPhone. Playable in the browser now: [itch link]
+Dimwit: a deckbuilding cave crawl for iPhone. Playable in the browser now: [itch link]
 ```
 
 **How it plays** (with `store-2.jpg` or the clip)
 
 ```
-Rule one of Mohole: nothing is hidden.
+Rule one of Dimwit: nothing is hidden.
 
 Every creature shows what it will do. Every cell shows what standing there costs. The End Turn button tells you the damage before you press it.
 
@@ -252,7 +253,7 @@ At zero the dark takes 1 HP. Then 2. Then 3.
 **The apps** (text only, or with `store-4.jpg`)
 
 ```
-Passive upgrades in Mohole are apps, because of course they have apps down there.
+Passive upgrades in Dimwit are apps, because of course they have apps down there.
 
 · Two-Factor: the first hit each turn deals 2 less. "Enter the 6-digit code to be bitten."
 · Admin Access: "Password: password. For ten thousand years."
@@ -274,7 +275,7 @@ The five strata of the Moho, top to bottom:
 **Call for playtesters** (the game needs this more than it needs anything else)
 
 ```
-Mohole has been balanced against a bot and nobody else. I would like that to stop being true.
+Dimwit has been balanced against a bot and nobody else. I would like that to stop being true.
 
 It runs in a browser, a descent is 13 caves, and I want to know where you died and whether it felt fair: [itch link]
 ```
@@ -290,7 +291,7 @@ walks across a dark grid, plays cards against cave creatures, and switches on a 
 
 | | |
 |---|---|
-| Title | Mohole (working title; not trademark-cleared) |
+| Title | Dimwit (not trademark-cleared) |
 | Genre | Turn-based deckbuilding roguelike |
 | Platform | iPhone. A browser build exists for testing |
 | Players | 1 |
@@ -301,7 +302,7 @@ walks across a dark grid, plays cards against cave creatures, and switches on a 
 | Contact | **TBD** |
 
 **Description (about 100 words).**
-Mohole is a turn-based deckbuilding roguelike for iPhone. You play a survey geologist who falls down a
+Dimwit is a turn-based deckbuilding roguelike for iPhone. You play a survey geologist who falls down a
 reopened deep-drilling shaft into the Moho, a civilization that has lived beneath the Earth's crust for
 ten thousand years and learned about the surface from stray radio. Each cave is a small fogged grid:
 three steps, three energy and five cards a turn, with a lamp that burns down as you explore. Creatures
@@ -312,7 +313,8 @@ with signal that powers part of your deck. A descent is thirteen caves across fi
 12 encounters · 4 explorers · 8 Pressure levels · daily descent · endless mode · 28 lore packets ·
 offline, no account.
 
-**The name.** Project Mohole was a real attempt, begun in 1961 and cancelled in 1966, to drill through
+**The name.** Your lamp goes dim, and so did your judgment. The locals call anyone who falls in a dimwit;
+they say it is mostly about the lamp. The shaft you fall down is the Mohole: Project Mohole was a real attempt, begun in 1961 and cancelled in 1966, to drill through
 the ocean crust to the Mohorovičić discontinuity, the boundary between crust and mantle. In the game,
 somebody reopened it.
 
@@ -329,7 +331,7 @@ Built from `gameplay.mp4` plus text cards. No voice-over needed.
 | 9–15 s | Selecting a card, targets light up, forecast on End Turn | *See every hit before it lands.* |
 | 15–20 s | Switching on a relay, Bars rise, a Tech card lands | *Fight where the signal is.* |
 | 20–25 s | Quick cuts: reward choice, Bazaar, a warden | *34 cards. 26 apps. 5 wardens.* |
-| 25–30 s | Key art with logo | *MOHOLE. The only way out is down.* |
+| 25–30 s | Key art with logo | *DIMWIT. The only way out is down.* |
 
 ---
 

@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.mohole.game',
-  appName: 'Mohole',
+  appId: 'com.dimwit.game',
+  appName: 'Dimwit',
   webDir: 'dist',
   backgroundColor: '#08070e',
   ios: {

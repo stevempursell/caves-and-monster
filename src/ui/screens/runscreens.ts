@@ -276,7 +276,7 @@ export const OverScreen = simple((app, root) => {
   const depth = run.stratum > CORE ? `Endless ${run.stratum - CORE}` : STRATA[Math.min(run.stratum, CORE)].name;
   root.appendChild(h('div', { class: 'page over' },
     h('h1', { class: 'glitch' }, 'LIGHTS OUT'),
-    h('p', { class: 'muted' }, `${ex.name} was lost to ${run.cause ?? 'the deep'} in ${depth}. The Mohofolk will find the phone. They always do.`),
+    h('p', { class: 'muted' }, `${ex.name} was lost to ${run.cause ?? 'the deep'} in ${depth}. The Mohofolk will find the phone. They always do. “Poor dimwit,” they will say, and mean it kindly.`),
     statsBlock(app),
     unlocksBlock(app),
     h('div', { class: 'row' },

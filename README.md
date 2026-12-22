@@ -1,4 +1,4 @@
-# Mohole
+# Dimwit
 
 A roguelike for iPhone. You fell down a borehole into a civilization that has lived under the crust for ten
 thousand years. The only way out is down.

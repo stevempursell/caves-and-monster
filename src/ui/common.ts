@@ -9,7 +9,7 @@ import { iconURL } from '../render/icons';
 import { h, btn, modal } from './dom';
 
 export const Q = '◆';
-export const TITLE = 'MOHOLE';
+export const TITLE = 'DIMWIT';
 
 export function quartz(n: number) {
   return h('span', { class: 'quartz' }, `${Q}${n}`);
