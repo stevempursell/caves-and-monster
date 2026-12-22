@@ -1,6 +1,7 @@
 // Procedural vector icons in one consistent style: chunky dark outline, two-tone fills, glowing accents.
 // Everything is drawn in a 100×100 box centred on (0,0) → (-50..50).
 import { CARDS, FAMILIES, FUSIONS, type Family } from '../core/content/cards';
+import { APPS } from '../core/content/apps';
 
 type C = CanvasRenderingContext2D;
 
@@ -549,31 +550,162 @@ export const drawCard = (c: C, id: string, x: number, y: number, size: number, o
 export const drawMob = (c: C, id: string, x: number, y: number, size: number, o: IconOpts = {}) => drawFrom(MOB_DRAW, c, id, x, y, size, o);
 export const drawThing = (c: C, id: string, x: number, y: number, size: number, o: IconOpts = {}) => drawFrom(THING_DRAW, c, id, x, y, size, o);
 
-const GLYPH: Record<string, string> = {
-  torch: '✦', pedometer: '»', autobright: '☀', vitals: '♥', twofactor: '2F', autoreply: '↩', interest: '%', loyalty: '−%', admin: '#',
-  hotspothero: '∞', journal: '✎', filter: '◎', delivery: '➤', unlimited: '+1', roaming: 'R', pockets: '+H', strobe: '✺', push: '!',
-  streak: '↑', culture: '❋', meshproto: '⋈', mohomaps: '⌖', darkmode: '◐', airplane: '✈', fivebars: '5', duplicate: '×2', backup: '☁',
+/** Icon backgrounds: a shade of the family's colour, so the row of installed apps shows what a build leans on. */
+const APP_BG: Record<Family, [string, string]> = {
+  signal: ['#8cf6ff', '#149fc4'], force: ['#ffa866', '#dd5519'], lamp: ['#ffe680', '#ee9f18'], spore: ['#c8ff92', '#52ae2a'],
+};
+/** Apps with no family take the colours no family uses. */
+const APP_BG_PLAIN: Record<string, [string, string]> = {
+  interest: ['#b58cff', '#6238c4'], loyalty: ['#ffa3d4', '#d13f8e'], journal: ['#f3eefc', '#a79fc0'],
+  filter: ['#ffa3d4', '#d13f8e'], mohomaps: ['#b58cff', '#6238c4'], backup: ['#f3eefc', '#a79fc0'],
+};
+const PAPER = '#f4e6c0';
+
+export const APP_DRAW: Record<string, (c: C) => void> = {
+  torch: (c) => {
+    poly(c, [-14, -8, 14, -8, 9, 4, 9, 34, -9, 34, -9, 4]); fillStroke(c, '#3a3f58');
+    poly(c, [-16, -20, 16, -20, 14, -6, -14, -6]); fillStroke(c, STEEL);
+    for (const x of [-1, 0, 1]) line(c, [x * 13, -28, x * 21, -39], 6, '#fff');
+    dot(c, 0, 14, 3.5, RED);
+  },
+  pedometer: (c) => {
+    c.beginPath(); c.moveTo(-28, 14); c.lineTo(-28, -14); c.lineTo(-12, -14); c.quadraticCurveTo(-6, 0, 14, 2); c.quadraticCurveTo(32, 4, 32, 16); c.closePath(); fillStroke(c, '#fff');
+    rr(c, -31, 14, 65, 10, 5); fillStroke(c, SIG, 5); line(c, [-8, -6, -2, -12], 4); line(c, [2, -1, 7, -8], 4);
+  },
+  autobright: (c) => {
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; bar(c, [Math.cos(a) * 29, Math.sin(a) * 29, Math.cos(a) * 36, Math.sin(a) * 36], 5, '#fff'); }
+    circle(c, 0, 0, 20); fillStroke(c, '#fff');
+    c.beginPath(); c.arc(0, 0, 17, -Math.PI / 2, Math.PI / 2); c.closePath(); c.fillStyle = '#3a3f58'; c.fill();
+  },
+  vitals: (c) => {
+    c.beginPath(); c.moveTo(0, 30); c.bezierCurveTo(-48, -2, -30, -36, 0, -14); c.bezierCurveTo(30, -36, 48, -2, 0, 30); fillStroke(c, '#ff3f66');
+    line(c, [-26, 2, -10, 2, -4, -9, 5, 12, 11, 2, 26, 2], 5, '#fff');
+  },
+  twofactor: (c) => {
+    c.beginPath(); c.moveTo(0, -34); c.lineTo(28, -22); c.quadraticCurveTo(28, 16, 0, 35); c.quadraticCurveTo(-28, 16, -28, -22); c.closePath(); fillStroke(c, '#fff');
+    dot(c, 0, -7, 8.5, INK); poly(c, [-5, -4, 5, -4, 8, 16, -8, 16]); c.fillStyle = INK; c.fill();
+  },
+  autoreply: (c) => {
+    c.beginPath(); c.moveTo(-23, -30); c.lineTo(23, -30); c.quadraticCurveTo(36, -30, 36, -17); c.lineTo(36, 9); c.quadraticCurveTo(36, 22, 23, 22);
+    c.lineTo(0, 22); c.lineTo(-20, 37); c.lineTo(-17, 22); c.lineTo(-23, 22); c.quadraticCurveTo(-36, 22, -36, 9); c.lineTo(-36, -17); c.quadraticCurveTo(-36, -30, -23, -30); c.closePath(); fillStroke(c, '#fff');
+    line(c, [16, 10, 16, -4, -12, -4], 7, '#dd5519'); line(c, [-3, -15, -14, -4, -3, 7], 7, '#dd5519');
+  },
+  interest: (c) => {
+    bar(c, [-14, 22, -14, 32], 9, '#ff9ec4'); bar(c, [14, 22, 14, 32], 9, '#ff9ec4');
+    poly(c, [12, -14, 28, -24, 26, -4]); fillStroke(c, '#ff9ec4', 5);
+    c.beginPath(); c.ellipse(0, 4, 30, 23, 0, 0, Math.PI * 2); fillStroke(c, '#ff9ec4');
+    rr(c, 22, 0, 16, 16, 6); fillStroke(c, '#ffc4dc', 5); dot(c, 12, -2, 3.5, INK); line(c, [-12, -11, 2, -12], 5);
+    poly(c, [-5, -42, 4, -31, -5, -20, -14, -31]); fillStroke(c, VIOLET, 5);
+  },
+  loyalty: (c) => {
+    c.beginPath(); c.arc(0, -14, 14, Math.PI, 0); c.lineWidth = 14; c.strokeStyle = INK; c.stroke(); c.lineWidth = 6; c.strokeStyle = '#fff'; c.stroke();
+    poly(c, [-28, -14, 28, -14, 33, 35, -33, 35]); fillStroke(c, '#fff');
+    c.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 7 : 16; c.lineTo(Math.cos(a) * r, 12 + Math.sin(a) * r); }
+    c.closePath(); c.fillStyle = '#d13f8e'; c.fill();
+  },
+  admin: (c) => {
+    c.beginPath(); c.arc(0, -8, 15, Math.PI, 0); c.lineTo(15, 2); c.moveTo(-15, 2); c.lineTo(-15, -8); c.lineCap = 'round'; c.lineWidth = 15; c.strokeStyle = INK; c.stroke(); c.lineWidth = 7; c.strokeStyle = '#fff'; c.stroke();
+    rr(c, -27, -2, 54, 37, 8); fillStroke(c, '#fff');
+    for (const x of [-14, 0, 14]) dot(c, x, 17, 5, INK);
+  },
+  hotspothero: (c) => {
+    rr(c, 28, -9, 10, 18, 4); fillStroke(c, '#fff', 5); rr(c, -38, -21, 68, 42, 10); fillStroke(c, '#fff');
+    rr(c, -30, -13, 52, 26, 5); c.fillStyle = '#2fbf4f'; c.fill(); bolt(c, -4, 0, 0.95, '#fff');
+  },
+  journal: (c) => {
+    rr(c, -25, -34, 54, 68, 7); fillStroke(c, '#9a4a3a'); rr(c, -13, -26, 34, 52, 3); c.fillStyle = PAPER; c.fill();
+    for (const y of [-14, -2, 10]) line(c, [-6, y, y === 10 ? 6 : 14, y], 4, '#8b7a5a');
+    for (const y of [-20, 0, 20]) bar(c, [-31, y, -20, y], 4, '#fff');
+  },
+  filter: (c) => {
+    line(c, [-4, -26, -16, -40], 4); poly(c, [-20, -30, 12, -30, 34, 0, 12, 30, -20, 30, -30, 20, -30, -20]); fillStroke(c, PAPER);
+    dot(c, -19, 0, 5, INK); eyes(c, 6, -6, 8, 6); c.beginPath(); c.moveTo(-6, 8); c.quadraticCurveTo(0, 18, 6, 9); c.quadraticCurveTo(12, 18, 18, 8); c.lineWidth = 4; c.strokeStyle = INK; c.stroke();
+  },
+  delivery: (c) => {
+    c.beginPath(); c.moveTo(0, -14); c.quadraticCurveTo(-18, -34, -40, -18); c.quadraticCurveTo(-28, -14, -26, -2); c.quadraticCurveTo(-14, -6, 0, 2); c.quadraticCurveTo(14, -6, 26, -2); c.quadraticCurveTo(28, -14, 40, -18); c.quadraticCurveTo(18, -34, 0, -14); fillStroke(c, '#4a3a70', 5);
+    eyes(c, 0, -10, 5, 2.8, '#ffe27a', false); rr(c, -17, 7, 34, 28, 4); fillStroke(c, '#d59a5a', 5); line(c, [0, 10, 0, 32], 5, PAPER);
+  },
+  unlimited: (c) => {
+    const loop = () => { c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(16, -30, 38, -22, 38, 0); c.bezierCurveTo(38, 22, 16, 30, 0, 0); c.bezierCurveTo(-16, -30, -38, -22, -38, 0); c.bezierCurveTo(-38, 22, -16, 30, 0, 0); };
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    loop(); c.lineWidth = 19; c.strokeStyle = INK; c.stroke(); loop(); c.lineWidth = 10; c.strokeStyle = '#fff'; c.stroke();
+  },
+  roaming: (c) => {
+    circle(c, 0, 2, 29); fillStroke(c, '#3f7be0');
+    c.save(); circle(c, 0, 2, 26); c.clip(); c.fillStyle = GREEN;
+    c.beginPath(); c.ellipse(-12, -10, 15, 11, 0.4, 0, Math.PI * 2); c.ellipse(16, 14, 13, 10, -0.4, 0, Math.PI * 2); c.fill(); c.restore();
+    c.save(); c.rotate(-0.45); c.beginPath(); c.ellipse(0, 2, 41, 12, 0, 0.25, Math.PI - 0.25); c.lineCap = 'round'; c.lineWidth = 11; c.strokeStyle = INK; c.stroke(); c.lineWidth = 5; c.strokeStyle = '#fff'; c.stroke(); c.restore();
+  },
+  pockets: (c) => {
+    c.beginPath(); c.moveTo(-28, -10); c.lineTo(28, -10); c.lineTo(28, 20); c.quadraticCurveTo(28, 34, 14, 34); c.lineTo(-14, 34); c.quadraticCurveTo(-28, 34, -28, 20); c.closePath(); fillStroke(c, '#6b7a4a');
+    c.setLineDash([5, 6]); line(c, [-21, 2, -21, 20, -13, 27, 13, 27, 21, 20, 21, 2], 2.5, '#dfe8c0'); c.setLineDash([]);
+    poly(c, [-32, -28, 32, -28, 32, -10, 0, 4, -32, -10]); fillStroke(c, '#8a9a60'); dot(c, 0, -9, 5, PAPER);
+  },
+  strobe: (c) => {
+    line(c, [0, -44, 0, -26], 6); circle(c, 0, 4, 28); fillStroke(c, '#e6ecff');
+    c.save(); circle(c, 0, 4, 25); c.clip();
+    const cols = [VIOLET, '#fff', SIG, '#ff8ac0'];
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) if ((x * 2 + y * 3) % 4 !== 1) { c.fillStyle = cols[(x + y * 2) % 4]; c.fillRect(-25 + x * 10 + 1, -21 + y * 10 + 1, 8, 8); }
+    c.restore(); line(c, [30, -34, 30, -22], 5, '#fff'); line(c, [24, -28, 36, -28], 5, '#fff');
+  },
+  culture: (c) => {
+    rr(c, -8, 2, 16, 32, 6); fillStroke(c, '#f4ecd8', 5); c.beginPath(); c.arc(0, 4, 33, Math.PI, 0); c.closePath(); fillStroke(c, '#ff5c7a');
+    dot(c, -15, -6, 5, '#fff'); dot(c, 2, -16, 6, '#fff'); dot(c, 17, -5, 4, '#fff');
+  },
+  push: (c) => {
+    dot(c, 0, 27, 9, INK); c.beginPath(); c.moveTo(-30, 21); c.quadraticCurveTo(-21, 12, -21, -6); c.quadraticCurveTo(-21, -31, 0, -31); c.quadraticCurveTo(21, -31, 21, -6); c.quadraticCurveTo(21, 12, 30, 21); c.closePath(); fillStroke(c, '#fff');
+    circle(c, 20, -24, 13); fillStroke(c, '#ff3f4f', 5); line(c, [20, -31, 20, -24], 5, '#fff'); dot(c, 20, -17.5, 2.6, '#fff');
+  },
+  streak: (c) => {
+    c.beginPath(); c.moveTo(4, -40); c.bezierCurveTo(8, -20, 30, -12, 28, 12); c.bezierCurveTo(26, 30, 12, 36, 0, 36); c.bezierCurveTo(-16, 36, -28, 26, -28, 10); c.bezierCurveTo(-28, -2, -20, -8, -17, -18); c.bezierCurveTo(-10, -14, -8, -8, -7, -2); c.bezierCurveTo(2, -12, 4, -24, 4, -40); fillStroke(c, '#ffe27a');
+    c.beginPath(); c.moveTo(2, 2); c.bezierCurveTo(16, 14, 14, 30, 0, 30); c.bezierCurveTo(-14, 30, -14, 16, 2, 2); c.fillStyle = '#ff4a2a'; c.fill();
+  },
+  meshproto: (c) => {
+    const n = [[0, -25], [27, 20], [-27, 20]];
+    for (let i = 0; i < 3; i++) bar(c, [...n[i], ...n[(i + 1) % 3]], 5, '#fff');
+    for (const [x, y] of n) { circle(c, x, y, 11); fillStroke(c, '#ffe27a', 5); }
+  },
+  mohomaps: (c) => {
+    poly(c, [-34, -22, -12, -30, 12, -22, 34, -30, 34, 24, 12, 32, -12, 24, -34, 32]); fillStroke(c, PAPER, 5);
+    line(c, [-12, -26, -12, 21], 3, '#bfa877'); line(c, [12, -19, 12, 28], 3, '#bfa877'); line(c, [-26, 18, -6, 6, 10, 14], 4, '#ff8a3d');
+    c.beginPath(); c.moveTo(12, 10); c.bezierCurveTo(-8, -12, 0, -32, 12, -32); c.bezierCurveTo(24, -32, 32, -12, 12, 10); fillStroke(c, '#ff3f66', 5); dot(c, 12, -18, 4.5, '#fff');
+  },
+  darkmode: (c) => {
+    c.beginPath(); c.moveTo(4, -33); c.bezierCurveTo(-52, -30, -44, 42, 8, 33); c.bezierCurveTo(20, 31, 28, 24, 31, 14); c.bezierCurveTo(4, 24, -18, -6, 4, -33); fillStroke(c, '#2b2550');
+    for (const [x, y, r] of [[18, -18, 5], [30, -2, 3.5], [10, -2, 3]]) { poly(c, [x, y - r * 1.8, x + r * 0.6, y - r * 0.6, x + r * 1.8, y, x + r * 0.6, y + r * 0.6, x, y + r * 1.8, x - r * 0.6, y + r * 0.6, x - r * 1.8, y, x - r * 0.6, y - r * 0.6]); c.fillStyle = '#fff'; c.fill(); }
+  },
+  airplane: (c) => {
+    c.save(); c.rotate(0.6); poly(c, [0, -38, 7, -22, 7, -8, 36, 10, 36, 18, 7, 9, 5, 24, 13, 31, 13, 37, 0, 33, -13, 37, -13, 31, -5, 24, -7, 9, -36, 18, -36, 10, -7, -8, -7, -22]); fillStroke(c, '#fff', 5); c.restore();
+  },
+  fivebars: (c) => {
+    for (let i = 0; i < 5; i++) { rr(c, -35 + i * 14.5, 30 - 11 * (i + 1), 11, 11 * (i + 1), 3); fillStroke(c, '#fff', 5); }
+    poly(c, [-34, -34, -26, -24, -17, -37, -8, -24, 0, -34, -3, -12, -31, -12]); fillStroke(c, '#ffd84a', 5);
+  },
+  duplicate: (c) => {
+    c.globalAlpha = 0.55; poly(c, [-38, -8, 22, -34, 4, 26, -8, 6]); fillStroke(c, '#fff', 5); c.globalAlpha = 1;
+    c.save(); c.translate(5, 9); poly(c, [-34, -6, 32, -32, 10, 28, -5, 8]); fillStroke(c, '#fff'); line(c, [-5, 8, 30, -30], 4); c.restore();
+  },
+  backup: (c) => {
+    c.beginPath(); c.arc(-17, 7, 17, Math.PI / 2, Math.PI * 1.5); c.arc(-3, -11, 20, Math.PI * 1.05, Math.PI * 1.85); c.arc(20, 7, 17, -Math.PI / 2 - 0.1, Math.PI / 2); c.closePath(); fillStroke(c, '#7fb4ff');
+    c.beginPath(); c.moveTo(1, 18); c.bezierCurveTo(-20, 3, -11, -12, 1, -2); c.bezierCurveTo(13, -12, 22, 3, 1, 18); c.fillStyle = '#fff'; c.fill();
+  },
 };
 
-/** App tile: a rounded phone-icon square with a glyph, tinted by rarity. */
-export function drawApp(c: C, id: string, rarity: string, x: number, y: number, size: number) {
-  const col = rarity === 'rare' ? '#ffb03d' : rarity === 'uncommon' ? '#c88aff' : '#3df5ff';
+/** A phone app icon: drawn art on a rounded square. */
+export function drawApp(c: C, id: string, x: number, y: number, size: number) {
+  const fam = APPS[id].fam;
+  const [top, bottom] = fam ? APP_BG[fam] : APP_BG_PLAIN[id];
   c.save();
   c.translate(x, y);
   c.scale(size / 100, size / 100);
-  const g = c.createLinearGradient(0, -40, 0, 40);
-  g.addColorStop(0, '#2a2d45');
-  g.addColorStop(1, '#14152a');
-  rr(c, -38, -38, 76, 76, 20); c.fillStyle = g; c.fill(); c.lineWidth = 6; c.strokeStyle = INK; c.stroke();
-  rr(c, -33, -33, 66, 66, 16); c.lineWidth = 3; c.strokeStyle = col; c.stroke();
-  c.fillStyle = col;
-  c.shadowColor = col;
-  c.shadowBlur = 10;
-  const gl = GLYPH[id] ?? id.slice(0, 2).toUpperCase();
-  c.font = `bold ${gl.length > 1 ? 30 : 40}px "Space Mono", monospace`;
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText(gl, 0, 3);
+  const g = c.createLinearGradient(0, -46, 0, 46);
+  g.addColorStop(0, top);
+  g.addColorStop(1, bottom);
+  rr(c, -46, -46, 92, 92, 22); c.fillStyle = g; c.fill();
+  c.scale(0.93, 0.93);
+  c.lineCap = 'round';
+  APP_DRAW[id](c);
   c.restore();
 }
 
@@ -589,7 +721,7 @@ export function iconURL(kind: 'card' | 'mob' | 'thing' | 'app', id: string, px =
   if (kind === 'card') drawCard(c, id, px / 2, px / 2, px * 0.86);
   else if (kind === 'mob') drawMob(c, id, px / 2, px / 2, px * 0.86);
   else if (kind === 'thing') drawThing(c, id, px / 2, px / 2, px * 0.86, { on: true, color: extra || undefined });
-  else drawApp(c, id, extra, px / 2, px / 2, px * 0.9);
+  else drawApp(c, id, px / 2, px / 2, px);
   const url = cv.toDataURL();
   urlCache.set(key, url);
   return url;

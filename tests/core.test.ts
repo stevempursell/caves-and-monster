@@ -7,6 +7,7 @@ import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActi
 import { UNLOCK_HINT, defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
 import { newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
 import { CARDS, CARD_LIST, FUSIONS, cardText, partnerHeld } from '../src/core/content/cards';
+import { APP_DRAW } from '../src/render/icons';
 import { APP_LIST, appText } from '../src/core/content/apps';
 import { CREATURES } from '../src/core/content/creatures';
 import { EXPLORERS } from '../src/core/content/explorers';
@@ -329,6 +330,9 @@ describe('run flow', () => {
 });
 
 describe('families and fusion', () => {
+  it('every app has its own icon art', () => {
+    expect(Object.keys(APP_DRAW).sort()).toEqual(APP_LIST.map((a) => a.id).sort());
+  });
   const all = ctx();
   it('the second card of a colour sets off its chain, once a turn', () => {
     const cave = room(['brace', 'brace', 'brace', 'sling', 'zap', 'thermos', 'flare']);

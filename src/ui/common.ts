@@ -73,9 +73,9 @@ export function appCard(id: string, opts: { onTap?: () => void; cls?: string; pr
   const level = opts.level ?? 1;
   return h('div', { class: `card app r-${d.rarity} ${opts.cls ?? ''}`, style: famStyle(d.fam), onTap: opts.onTap },
     d.fam ? h('div', { class: 'card-marks' }, famIcon(d.fam)) : null,
-    h('img', { class: 'card-icon', src: iconURL('app', id, 128, d.rarity), alt: '' }),
+    h('img', { class: 'card-icon', src: iconURL('app', id, 192), alt: '' }),
     h('div', { class: 'card-name' }, d.name),
-    h('div', { class: 'card-tag' }, level > 1 ? `App · level ${level}` : 'App'),
+    h('div', { class: 'card-tag' }, `${d.rarity} app${level > 1 ? ` · level ${level}` : ''}`),
     h('div', { class: 'card-text' }, appText(id, level)),
     h('div', { class: 'card-foot' }, h('span', null, 'Passive'), opts.price !== undefined ? h('b', { class: 'card-price' }, `${Q}${opts.price}`) : null),
   );
@@ -174,7 +174,7 @@ export function appStrip(run: RunState) {
   const el = h('div', { class: 'app-strip' });
   for (let i = 0; i < run.appSlots; i++) {
     const id = run.apps[i];
-    if (id) el.appendChild(h('img', { class: 'chip', src: iconURL('app', id, 64, APPS[id].rarity), alt: APPS[id].name, onTap: () => showApp(id, appLevel(run, id)) }));
+    if (id) el.appendChild(h('img', { class: 'chip', src: iconURL('app', id, 96), alt: APPS[id].name, onTap: () => showApp(id, appLevel(run, id)) }));
     else el.appendChild(h('span', { class: 'chip empty' }));
   }
   return el;
