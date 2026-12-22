@@ -8,13 +8,13 @@ Done:
 - End-to-end test of the built app in Chromium emulating iPhone 15 Pro and iPhone SE (3rd gen) viewports
 - Capacitor 8 iOS project (`ios/`): deployment target iOS 16.4, iPhone-only, portrait, bundle id
   `com.stevepursell.dimwit`
-- Compiled with Xcode 26.6 on a GitHub Mac, for the simulator and (unsigned) for devices
+- Compiled with Xcode 26.6 on a GitHub Mac, for the simulator and for devices; signed and uploaded to TestFlight
 - Played in the iOS Simulator (iPhone 17 Pro, iOS 26.5) by a script: launches, plays into a fight, resumes the
   same turn after being closed, and controls clear the Dynamic Island and home indicator
 
 **Not done:**
 
-- No code signing, no provisioning profile, no TestFlight or App Store upload
+- Not submitted to the App Store
 - Nothing has run on a real iPhone. Real touch, audio unlock, the silent switch, haptics, backgrounding and
   performance are unverified (the simulator measured 20 to 45 fps on shared build machines)
 - No StoreKit bridge. The default paid-up-front edition does not need one; the free-to-try edition does
@@ -43,8 +43,9 @@ The project uses Swift Package Manager for Capacitor plugins (no CocoaPods).
 `.github/workflows/ios.yml` runs on a GitHub Mac when started by hand: it builds the app, plays it in the
 iPhone Simulator (screenshots are kept as a build artifact) and makes an unsigned device build.
 
-`.github/workflows/testflight.yml` signs and uploads to TestFlight. Start it by hand from the Actions tab. It has
-**never been run**. One-time setup:
+`.github/workflows/testflight.yml` signs and uploads to TestFlight. Start it by hand from the Actions tab. Build 1.0 (1) was
+signed and uploaded this way on 2026-12-22. From April 2027 Apple requires the iOS 27 SDK (Xcode 27); that build
+used iOS 26.5. One-time setup:
 
 1. developer.apple.com → Identifiers: register the bundle id `com.stevepursell.dimwit` (permanent after release).
 2. App Store Connect → Apps → New App: pick that bundle id and reserve the name.
