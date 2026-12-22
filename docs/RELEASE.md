@@ -72,9 +72,8 @@ environment only, and revoke it in App Store Connect if it is ever exposed.
 
 ## App Store submission checklist
 
-- [ ] **Name.** Web searches found no game called exactly "Dimwit" (similar: Dimwood, Dimwits, Me and My
-      Dimwit Mates). Reserve the name in App Store Connect and get a trademark check before spending on it.
-- [ ] Apple Developer Program membership; App Store Connect record
+- [x] App Store Connect record created with the name "Dimwit"
+- [ ] Trademark check on the name before spending on it (web searches found no game called exactly "Dimwit")
 - [ ] Screenshots at the sizes App Store Connect currently requires (`node e2e/run.mjs --shots`
       produces gameplay captures at iPhone 15 Pro and SE logical sizes as a starting point; they are
       browser captures, not device captures)
