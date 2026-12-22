@@ -23,6 +23,11 @@ print(best[3]); print("Simulator: %s, iOS %d.%d" % (best[4], best[0], best[1]), 
 xcrun simctl boot "$UDID" || true
 xcrun simctl bootstatus "$UDID" -b > /dev/null
 xcrun simctl install "$UDID" "$APP"
+# the first captures on a fresh simulator can take minutes; get that over with before anything is timed
+for _ in 1 2 3; do
+  t=$SECONDS; xcrun simctl io "$UDID" screenshot "$OUT/0-home.png" > /dev/null 2>&1 || true
+  echo "screenshot took $((SECONDS - t)) s"; [ $((SECONDS - t)) -le 2 ] && break
+done
 
 run() { # $1: the word that ends this launch
   local log="$OUT/$1.log" seen=0 line
@@ -34,7 +39,9 @@ run() { # $1: the word that ends this launch
     while line=$(grep -a SMOKE "$log" | sed -n "$((seen + 1))p") && [ -n "$line" ]; do
       seen=$((seen + 1)); line=${line//$'\r'/}; echo "${line#*SMOKE }"
       case "$line" in
-        *'SMOKE shot '*) xcrun simctl io "$UDID" screenshot "$OUT/${line##*SMOKE shot }.png" > /dev/null 2>&1 ;;
+        *'SMOKE shot '*) t=$SECONDS; xcrun simctl io "$UDID" screenshot "$OUT/${line##*SMOKE shot }.png" > /dev/null 2>&1
+          # the game only holds still for 4 s, so a slower picture may show a later moment
+          if [ $((SECONDS - t)) -gt 3 ]; then echo "warning: that screenshot took $((SECONDS - t)) s and may be late"; fi ;;
         *'SMOKE FAIL'*) return 1 ;;
         *"SMOKE done $1"*) xcrun simctl terminate "$UDID" $ID || true; wait $pid || true; return 0 ;;
       esac
