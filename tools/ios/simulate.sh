@@ -4,6 +4,7 @@
 set -euo pipefail
 APP=$1; OUT=$2; ID=com.stevepursell.dimwit
 mkdir -p "$OUT"
+command -v ffmpeg > /dev/null || brew install --quiet ffmpeg
 cp tools/ios/smoke.js "$APP/public/smoke.js"
 # a plain script in <head> runs before the game's module
 perl -0pi -e 's#<head>#<head><script src="/smoke.js"></script>#' "$APP/public/index.html"
@@ -58,6 +59,6 @@ echo "== first launch"; run first
 echo "== relaunch"; run resume
 for name in first resume; do
   echo "== launch, frame by frame: $name"
-  swift tools/ios/launch.swift "$OUT/$name.mp4" ios/App/App/Assets.xcassets/Splash.imageset/splash-2732x2732.png "$OUT" "launch-$name"
+  python3 tools/ios/launch.py "$OUT/$name.mp4" ios/App/App/Assets.xcassets/Splash.imageset/splash.png "$OUT/launch-$name.png"
 done
 echo "SIMULATOR OK"

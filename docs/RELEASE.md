@@ -16,7 +16,7 @@ Done:
 
 - No code signing, no provisioning profile, no TestFlight or App Store upload
 - Nothing has run on a real iPhone. Real touch, audio unlock, the silent switch, haptics, backgrounding and
-  performance are unverified (the simulator measured 30 and 45 fps on shared build machines)
+  performance are unverified (the simulator measured 20 to 45 fps on shared build machines)
 - No StoreKit bridge. The default paid-up-front edition does not need one; the free-to-try edition does
 
 ## Build on a Mac
@@ -58,7 +58,7 @@ environment only, and revoke it in App Store Connect if it is ever exposed.
 
 ## Device test pass (do before submitting)
 
-- [ ] Launch image → title with no white flash; status bar light on dark
+- [ ] Launch art appears at once (no black first) and stays until the title; status bar light on dark
 - [ ] Notch / Dynamic Island / home indicator do not cover controls (safe-area insets)
 - [ ] First tap unlocks audio; music and sound follow the settings sliders; ring/silent switch behaviour is acceptable
 - [ ] Haptics fire on taps, hits and relay switch-on; the settings toggle silences them

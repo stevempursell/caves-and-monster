@@ -1,5 +1,5 @@
-# Builds the iPhone app on a GitHub Mac. Started by hand, once a batch of changes is ready. No Apple account or secrets: the simulator build plays itself,
-# and the device build is unsigned, so it has to be signed before an iPhone will accept it.
+# Builds the iPhone app on a GitHub Mac. Started by hand, once a batch of changes is ready. No Apple
+# account or secrets: the simulator build plays itself, and the device build is unsigned, so it has to be signed before an iPhone will accept it.
 name: iOS
 on:
   workflow_dispatch:

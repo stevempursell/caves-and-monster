@@ -14,8 +14,8 @@ const config: CapacitorConfig = {
   plugins: {
     SplashScreen: {
       // nativeBoot() hides it once the title is drawn. 0 would skip it and show an empty screen while the
-      // page loads; the time limit is there so a missed hide can never lock the player out
-      launchShowDuration: 5000,
+      // page loads. The limit only matters if that hide never comes; keep it longer than the slowest load
+      launchShowDuration: 30000,
       launchAutoHide: true,
       backgroundColor: '#08070e',
       showSpinner: false,
