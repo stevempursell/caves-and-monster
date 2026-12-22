@@ -113,14 +113,17 @@ async function playCave(page, assisted, shot) {
       const far = walks < 2 ? await page.evaluate(() => { const t = [...window.__app.screen.board.travel]; return t.length ? { cell: t[t.length - 1][0], turns: t[t.length - 1][1], turn: window.__app.run.cave.turn, light: window.__app.run.cave.light, hp: window.__app.run.cave.hp } : null; }) : null;
       if (far) {
         walks++; totalWalks++;
+        // judge the walk alone: with nothing left to do on arrival, auto end turn would end one more, which may cost HP
+        await page.evaluate(() => { window.__app.profile.settings.autoEnd = false; });
         await tapCell(page, far.cell);
         await page.waitForTimeout(40);
         await page.waitForFunction(() => !window.__app.screen?.busy && !window.__app.screen?.walking, null, { timeout: 20000 }).catch(() => fail('walk did not finish'));
         const now = await page.evaluate(() => { const c = window.__app.run.cave; return { pos: c.pos, turn: c.turn, light: c.light, hp: c.hp, awake: c.mobs.some((m) => m.awake) }; });
+        await page.evaluate(() => { window.__app.profile.settings.autoEnd = true; });
         if (now.pos === far.cell) arrived++;
         if (now.turn === far.turn) fail(`walk to ${far.cell} did not end a turn: ${JSON.stringify(far)} -> ${JSON.stringify(now)}`);
         if (now.hp < far.hp) fail(`walk cost HP: ${JSON.stringify(far)} -> ${JSON.stringify(now)}`);
-        if (now.pos === far.cell && now.turn - far.turn > far.turns + 1) fail(`walk took longer than shown: ${JSON.stringify(far)} -> ${JSON.stringify(now)}`);
+        if (now.pos === far.cell && now.turn - far.turn > far.turns) fail(`walk took longer than shown: ${JSON.stringify(far)} -> ${JSON.stringify(now)}`);
         continue;
       }
       await page.locator('.controls .end').click();
