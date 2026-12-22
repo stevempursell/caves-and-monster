@@ -2,21 +2,22 @@
 
 ## What has and has not been done
 
-Done in this repository, on Linux:
+Done:
 
 - TypeScript type-check, unit tests, production web build
 - End-to-end test of the built app in Chromium emulating iPhone 15 Pro and iPhone SE (3rd gen) viewports
-- Capacitor 8 iOS project generated and synced (`ios/`), with icon, launch image, portrait lock,
-  deployment target iOS 16.4, iPhone-only, bundle id `com.dimwit.game`
+- Capacitor 8 iOS project (`ios/`): deployment target iOS 16.4, iPhone-only, portrait, bundle id
+  `com.stevepursell.dimwit`
+- Compiled with Xcode 26.6 on a GitHub Mac, for the simulator and (unsigned) for devices
+- Played in the iOS Simulator (iPhone 17 Pro, iOS 26.5) by a script: launches, plays into a fight, resumes the
+  same turn after being closed, and controls clear the Dynamic Island and home indicator
 
-**Not done, because no Mac was available:**
+**Not done:**
 
-- The Xcode project has never been opened or compiled
-- No code signing, no provisioning profile, no archive, no IPA
-- Nothing has run in the iOS Simulator or on a device
-- WKWebView behaviour (safe areas, audio unlock, haptics, backgrounding, performance) is unverified
-
-Treat the iOS shell as untested until the steps below pass.
+- No code signing, no provisioning profile, no TestFlight or App Store upload
+- Nothing has run on a real iPhone. Real touch, audio unlock, the silent switch, haptics, backgrounding and
+  performance are unverified (the simulator measured 30 and 45 fps on shared build machines)
+- No StoreKit bridge, so the one-time purchase cannot be made in the iOS app yet
 
 ## Build on a Mac
 
@@ -31,8 +32,7 @@ npx cap open ios        # opens ios/App/App.xcodeproj
 
 In Xcode:
 
-1. Target **App → Signing & Capabilities**: choose your team. Change the bundle identifier
-   (`com.dimwit.game` is a placeholder; also change `appId` in `capacitor.config.ts`).
+1. Target **App → Signing & Capabilities**: choose your team.
 2. Run on a simulator, then on a real iPhone.
 3. Product → Archive → Distribute → App Store Connect.
 
@@ -46,7 +46,7 @@ iPhone Simulator (screenshots are kept as a build artifact) and makes an unsigne
 `.github/workflows/testflight.yml` signs and uploads to TestFlight. Start it by hand from the Actions tab. It has
 **never been run**. One-time setup:
 
-1. developer.apple.com → Identifiers: register the bundle id (it must match `appId`; it is permanent after release).
+1. developer.apple.com → Identifiers: register the bundle id `com.stevepursell.dimwit` (permanent after release).
 2. App Store Connect → Apps → New App: pick that bundle id and reserve the name.
 3. App Store Connect → Users and Access → Integrations → App Store Connect API: make a team key. Creating the
    signing certificate from CI is reported to need the **Admin** role. The `.p8` file downloads once.
@@ -74,7 +74,7 @@ environment only, and revoke it in App Store Connect if it is ever exposed.
 
 - [ ] **Name.** Web searches found no game called exactly "Dimwit" (similar: Dimwood, Dimwits, Me and My
       Dimwit Mates). Reserve the name in App Store Connect and get a trademark check before spending on it.
-- [ ] Apple Developer Program membership; App Store Connect record; final bundle id
+- [ ] Apple Developer Program membership; App Store Connect record
 - [ ] Screenshots at the sizes App Store Connect currently requires (`node e2e/run.mjs --shots`
       produces gameplay captures at iPhone 15 Pro and SE logical sizes as a starting point; they are
       browser captures, not device captures)

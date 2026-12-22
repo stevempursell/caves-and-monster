@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.dimwit.game',
+  appId: 'com.stevepursell.dimwit',
   appName: 'Dimwit',
   webDir: 'dist',
   backgroundColor: '#08070e',

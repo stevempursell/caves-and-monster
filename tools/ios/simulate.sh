@@ -2,7 +2,7 @@
 # Installs a simulator build, lets it play itself, relaunches it, and collects screenshots and the app log.
 #   tools/ios/simulate.sh path/to/App.app out-dir
 set -euo pipefail
-APP=$1; OUT=$2; ID=com.dimwit.game
+APP=$1; OUT=$2; ID=com.stevepursell.dimwit
 mkdir -p "$OUT"
 cp tools/ios/smoke.js "$APP/public/smoke.js"
 # a plain script in <head> runs before the game's module
