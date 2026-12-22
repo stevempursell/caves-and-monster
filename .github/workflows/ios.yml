@@ -1,0 +1,53 @@
+# Builds the iPhone app on a GitHub Mac. No Apple account or secrets: the simulator build plays itself,
+# and the device build is unsigned, so it has to be signed before an iPhone will accept it.
+name: iOS
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/**', 'public/**', 'index.html', 'ios/**', 'tools/ios/**', 'package*.json', 'capacitor.config.ts', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run ios:sync
+      - name: Build for the simulator
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Play it in the simulator
+        run: tools/ios/simulate.sh build/dd/Build/Products/Debug-iphonesimulator/App.app build/sim
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: simulator-screenshots, path: build/sim, if-no-files-found: ignore }
+  device:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run ios:sync
+      - name: Build for iPhone, unsigned
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO -quiet build
+          mkdir -p build/ipa/Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/App.app build/ipa/Payload/
+          (cd build/ipa && zip -qry Dimwit-unsigned.ipa Payload)
+          ls -la build/ipa/Dimwit-unsigned.ipa
+          plutil -p build/ipa/Payload/App.app/Info.plist | grep -E 'CFBundle(Identifier|DisplayName|ShortVersionString)|MinimumOSVersion|DTSDKName'
+      - uses: actions/upload-artifact@v7
+        with: { name: Dimwit-unsigned-ipa, path: build/ipa/Dimwit-unsigned.ipa }
