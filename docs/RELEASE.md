@@ -17,7 +17,7 @@ Done:
 - No code signing, no provisioning profile, no TestFlight or App Store upload
 - Nothing has run on a real iPhone. Real touch, audio unlock, the silent switch, haptics, backgrounding and
   performance are unverified (the simulator measured 30 and 45 fps on shared build machines)
-- No StoreKit bridge, so the one-time purchase cannot be made in the iOS app yet
+- No StoreKit bridge. The default paid-up-front edition does not need one; the free-to-try edition does
 
 ## Build on a Mac
 
