@@ -38,6 +38,24 @@ In Xcode:
 
 The project uses Swift Package Manager for Capacitor plugins (no CocoaPods).
 
+## Build without a Mac
+
+`.github/workflows/ios.yml` runs on a GitHub Mac on every relevant push: it builds the app, plays it in the
+iPhone Simulator (screenshots are kept as a build artifact) and makes an unsigned device build.
+
+`.github/workflows/testflight.yml` signs and uploads to TestFlight. Start it by hand from the Actions tab. It has
+**never been run**. One-time setup:
+
+1. developer.apple.com → Identifiers: register the bundle id (it must match `appId`; it is permanent after release).
+2. App Store Connect → Apps → New App: pick that bundle id and reserve the name.
+3. App Store Connect → Users and Access → Integrations → App Store Connect API: make a team key. Creating the
+   signing certificate from CI is reported to need the **Admin** role. The `.p8` file downloads once.
+4. GitHub → Settings → Environments → new environment `testflight`: require yourself as reviewer, then add the
+   secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the whole file) and `APPLE_TEAM_ID`.
+
+An Admin key can do anything in the Apple account except what only the holder can. Keep it in that
+environment only, and revoke it in App Store Connect if it is ever exposed.
+
 ## Device test pass (do before submitting)
 
 - [ ] Launch image → title with no white flash; status bar light on dark

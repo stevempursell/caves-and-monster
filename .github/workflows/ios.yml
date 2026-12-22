@@ -46,6 +46,7 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO -quiet build
           mkdir -p build/ipa/Payload
           cp -R build/dd/Build/Products/Release-iphoneos/App.app build/ipa/Payload/
+          test -f build/ipa/Payload/App.app/PrivacyInfo.xcprivacy # uploads can be rejected without it
           (cd build/ipa && zip -qry Dimwit-unsigned.ipa Payload)
           ls -la build/ipa/Dimwit-unsigned.ipa
           plutil -p build/ipa/Payload/App.app/Info.plist | grep -E 'CFBundle(Identifier|DisplayName|ShortVersionString)|MinimumOSVersion|DTSDKName'
