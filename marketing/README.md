@@ -12,6 +12,7 @@ Files:
 | `images/itch-cover.png` | itch.io cover, 1260×1000 (itch's 630×500 ratio at 2x) |
 | `images/social-card.png` | Link preview / social card, 1200×630 |
 | `images/key-art-1920x1080.png` | Wide key art for banners, video end cards, press |
+| `images/key-art-clean-1920x1080.png` | The same scene, centred, no words |
 | `images/gameplay.mp4` | 31 s of play across two caves, 880×1912, no sound. Not cut to App Preview spec |
 | `images/gameplay.gif` | 13 s fight from the same clip, 360 px wide, for posts and the itch page |
 | `../docs/icon-1024.png` | App icon |
@@ -326,7 +327,7 @@ Built from `gameplay.mp4` plus text cards. No voice-over needed.
 
 | Time | Picture | Text on screen |
 |---|---|---|
-| 0–3 s | Key art: looking down the shaft | *You fell down a borehole.* |
+| 0–3 s | Clean key art: the four explorers staring down the shaft | *You fell down a borehole.* |
 | 3–9 s | Walking into a dark cave, creatures waking | *Something was expecting you.* |
 | 9–15 s | Selecting a card, targets light up, forecast on End Turn | *See every hit before it lands.* |
 | 15–20 s | Switching on a relay, Bars rise, a Tech card lands | *Fight where the signal is.* |

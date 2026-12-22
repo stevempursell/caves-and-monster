@@ -29,18 +29,16 @@ canvas.bg { position: absolute; inset: 0; }
 
 /* itch cover 1260 x 1000, social card 1200 x 630, key art 1920 x 1080 */
 .cover { width: 1260px; height: 1000px; }
-.cover .text { position: absolute; left: 80px; top: 250px; width: 640px; }
-.cover .logo { font-size: 150px; }
-.cover .tag { font-size: 30px; margin-top: 34px; }
-.cover .sub { font-size: 38px; margin-top: 30px; line-height: 1.3; }
-.cover .phone { --r: 44px; --b: 6px; width: 440px; right: 70px; top: 110px; transform: rotate(5deg); }
+.cover .text { position: absolute; left: 0; right: 0; top: 62px; text-align: center; }
+.cover .logo { font-size: 236px; }
+.cover .tag { font-size: 40px; margin-top: 22px; text-shadow: 0 0 14px #07060c, 0 0 14px #07060c; }
+.cover .sub { display: none; }
 
 .card { width: 1200px; height: 630px; }
-.card .text { position: absolute; left: 70px; top: 150px; width: 660px; }
+.card .text { position: absolute; left: 64px; top: 150px; width: 590px; }
 .card .logo { font-size: 128px; }
 .card .tag { font-size: 24px; margin-top: 26px; }
 .card .sub { font-size: 32px; margin-top: 22px; line-height: 1.3; }
-.card .phone { --r: 36px; --b: 5px; width: 330px; right: 90px; top: 60px; transform: rotate(5deg); }
 
 .key { width: 1920px; height: 1080px; }
 .key .text { position: absolute; left: 130px; top: 350px; width: 800px; }
@@ -50,6 +48,7 @@ canvas.bg { position: absolute; inset: 0; }
 </style></head>
 <body>
 <script src="../art/shaft.js"></script>
+<script src="../art/gawkers.js"></script>
 <script>
 const SHOTS = [
   ['The only way <em>out</em> is down', '#ff8a3d', '#ff5a3d', ''],
@@ -67,27 +66,30 @@ SHOTS.forEach(([cap, accent, tint, cls, second], i) => {
   document.body.appendChild(s);
 });
 
-// wide pieces: the shaft on a canvas behind the lockup
-function wide(id, cls, W, H, shaftAt, shaftScale, phone) {
+// the explorers around the shaft. `side`: which edge is darkened for the words ('left', 'top' or none for clean art)
+const AROUND = [['forager', -128], ['courier', -38], ['cantor', 42], ['surveyor', 132]];
+const BELOW = [['forager', -160], ['courier', -20], ['cantor', 40], ['surveyor', 140]];
+function scene(id, cls, W, H, at, r, side, crew = AROUND) {
   const s = document.createElement('section');
   s.className = cls; s.id = id;
   const cv = document.createElement('canvas'); cv.className = 'bg'; cv.width = W; cv.height = H;
   const c = cv.getContext('2d');
-  const g = c.createRadialGradient(shaftAt[0], shaftAt[1], H * 0.05, shaftAt[0], shaftAt[1], W * 0.75);
-  g.addColorStop(0, '#1c1430'); g.addColorStop(0.6, '#0f0b1c'); g.addColorStop(1, '#07060c');
-  c.fillStyle = g; c.fillRect(0, 0, W, H);
-  shaft(c, H, shaftAt[0], shaftAt[1], shaftScale, 1747);
-  // darken the side the words sit on
-  const v = c.createLinearGradient(0, 0, W, 0);
-  v.addColorStop(0, 'rgba(7,6,12,0.92)'); v.addColorStop(0.45, 'rgba(7,6,12,0.55)'); v.addColorStop(0.75, 'rgba(7,6,12,0)');
-  c.fillStyle = v; c.fillRect(0, 0, W, H);
+  gawkers(c, W, H, at[0], at[1], r, crew, () => {
+    if (!side) return;
+    const left = side === 'left';
+    const edge = left ? (at[0] - r * 0.9) / W : (at[1] - r * 0.9) / H;
+    const v = left ? c.createLinearGradient(0, 0, W, 0) : c.createLinearGradient(0, 0, 0, H);
+    v.addColorStop(0, 'rgba(7,6,12,0.96)'); v.addColorStop(edge * 0.72, 'rgba(7,6,12,0.86)'); v.addColorStop(edge, 'rgba(7,6,12,0.25)'); v.addColorStop(Math.min(1, edge * 1.2), 'rgba(7,6,12,0)');
+    c.fillStyle = v; c.fillRect(0, 0, W, H);
+  });
   s.appendChild(cv);
-  s.insertAdjacentHTML('beforeend', `<div class="text"><div class="logo"><i>DIM</i><span>WIT</span></div><div class="tag">The only way out is down</div><div class="sub">A deckbuilding cave crawl through a civilization ten thousand years under your feet.</div></div>` + (phone ? `<div class="phone"><img src="../../marketing/images/raw-${phone}.jpg"></div>` : ''));
+  if (side) s.insertAdjacentHTML('beforeend', `<div class="text"><div class="logo"><i>DIM</i><span>WIT</span></div><div class="tag">The only way out is down</div><div class="sub">A deckbuilding cave crawl through a civilization ten thousand years under your feet.</div></div>`);
   document.body.appendChild(s);
 }
-wide('itch-cover', 'cover', 1260, 1000, [900, 520], 1.5, 1);
-wide('social-card', 'card', 1200, 630, [900, 330], 1.5, 1);
-wide('key-art-1920x1080', 'key', 1920, 1080, [1440, 540], 1.0, 0);
+scene('itch-cover', 'cover', 1260, 1000, [630, 690], 250, 'top', BELOW);
+scene('social-card', 'card', 1200, 630, [925, 315], 190, 'left');
+scene('key-art-1920x1080', 'key', 1920, 1080, [1430, 540], 330, 'left');
+scene('key-art-clean-1920x1080', 'key', 1920, 1080, [960, 540], 330, '');
 window.ready = Promise.all([document.fonts.ready, ...[...document.images].map((im) => im.decode().catch(() => {}))]);
 </script>
 </body></html>
