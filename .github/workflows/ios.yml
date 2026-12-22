@@ -1,10 +1,8 @@
-# Builds the iPhone app on a GitHub Mac. No Apple account or secrets: the simulator build plays itself,
+# Builds the iPhone app on a GitHub Mac. Started by hand, once a batch of changes is ready. No Apple account or secrets: the simulator build plays itself,
 # and the device build is unsigned, so it has to be signed before an iPhone will accept it.
 name: iOS
 on:
   workflow_dispatch:
-  push:
-    paths: ['src/**', 'public/**', 'index.html', 'ios/**', 'tools/ios/**', 'package*.json', 'capacitor.config.ts', '.github/workflows/ios.yml']
 permissions:
   contents: read
 concurrency:

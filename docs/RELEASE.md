@@ -40,7 +40,7 @@ The project uses Swift Package Manager for Capacitor plugins (no CocoaPods).
 
 ## Build without a Mac
 
-`.github/workflows/ios.yml` runs on a GitHub Mac on every relevant push: it builds the app, plays it in the
+`.github/workflows/ios.yml` runs on a GitHub Mac when started by hand: it builds the app, plays it in the
 iPhone Simulator (screenshots are kept as a build artifact) and makes an unsigned device build.
 
 `.github/workflows/testflight.yml` signs and uploads to TestFlight. Start it by hand from the Actions tab. It has
