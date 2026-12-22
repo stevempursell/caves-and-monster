@@ -78,7 +78,7 @@ async function dismissOverlays(page) {
 let totalWalks = 0, arrived = 0;
 /** Play the current cave to its end through the UI. Returns the number of actions taken. */
 async function playCave(page, assisted, shot) {
-  if (assisted) await page.evaluate(() => { const r = window.__app.run; r.cave.hp = r.cave.maxHp = 300; window.__app.screen.shownHp = 300; window.__app.screen.renderAll(); });
+  if (assisted) await page.evaluate(() => { const r = window.__app.run; r.cave.hp = r.cave.maxHp = 900; window.__app.screen.shownHp = 900; window.__app.screen.renderAll(); });
   let actions = 0, shotMid = false, stuck = 0, lastSig = '', walks = 0;
   for (let guard = 0; guard < 700; guard++) {
     if ((await phase(page)) !== 'cave') break;
@@ -140,6 +140,7 @@ async function playCave(page, assisted, shot) {
   return actions;
 }
 
+let fusedCount = 0;
 async function playRun(page, tag, assisted, shot) {
   const seen = new Set();
   let caves = 0;
@@ -177,6 +178,17 @@ async function playRun(page, tag, assisted, shot) {
         await page.waitForTimeout(200);
         const replace = page.locator('.modal-back.in .card');
         if (await replace.count()) await replace.first().click();
+      }
+      const fuse = page.locator('.shop > .btn.fuse:not([disabled])');
+      if (await fuse.count()) {
+        const n = await page.evaluate(() => window.__app.run.kit.length);
+        await fuse.click();
+        await page.locator('.modal-back.in .fuse-go').first().click();
+        await page.waitForTimeout(300);
+        if (!fusedCount++) await shot(`${tag}-fused`);
+        await page.locator('.modal-back.in .fused-now .btn').click();
+        await page.waitForTimeout(250);
+        if ((await page.evaluate(() => window.__app.run.kit.length)) !== n - 1) fail('fusing did not turn two cards into one');
       }
       for (const svc of ['meal', 'upgrade', 'remove']) {
         const b = page.locator(`.services .btn.${svc}:not([disabled])`);
@@ -313,10 +325,12 @@ for (const [name, dev] of DEVICES) {
   await shot('settings');
   const prof = await page.evaluate(() => { const p = window.__app.profile; return { runs: p.runs, wins: p.wins, tut: p.tutorialDone, guide: p.guide.length, lore: p.lore.length }; });
   console.log('  profile', JSON.stringify(prof));
-  if (prof.runs !== 2 || prof.wins !== 1 || !prof.tut) fail(`${name}: profile not updated ${JSON.stringify(prof)}`);
+  if (prof.runs !== 2 || prof.wins !== [r1, r2].filter((r) => r.end === 'victory').length || !prof.tut) fail(`${name}: profile not updated ${JSON.stringify(prof)}`);
   await ctx.close();
 }
 
+console.log(`  fused at the bazaar: ${fusedCount}`);
+if (!fusedCount) fail('no fusion was ever made');
 console.log(`  long walks: ${totalWalks}, arrived ${arrived} (the rest were interrupted)`);
 await browser.close();
 server.kill();

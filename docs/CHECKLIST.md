@@ -5,7 +5,7 @@
 - [x] Deterministic core, no DOM: caves, cards, apps, creatures, signal, run structure, meta progression
 - [x] Seeded RNG stored in the save; whole run serializable; forecast identical to the real end of turn
 - [x] Cave generator: connectivity, relay niches, hazards per stratum, quirks, warden arenas
-- [x] 34 cards, 26 apps, 13 creatures (5 wardens), 12 encounters, 28 data packets, 10 quirks
+- [x] 48 cards, 20 fusions, 27 apps, 13 creatures (5 wardens), 12 encounters, 28 data packets, 10 quirks
 - [x] Canvas renderer: terrain, fog of war, signal field, danger overlay, creature intents, effects
 - [x] Procedural icons for every card, app, creature and object
 - [x] Procedural music per stratum and sound effects

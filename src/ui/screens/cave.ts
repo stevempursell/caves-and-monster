@@ -1,15 +1,15 @@
 import type { App, Screen } from '../app';
 import type { CardInst } from '../../core/types';
 import { BoardView } from '../../render/board';
-import { iconURL } from '../../render/icons';
-import { CARDS, cardCost, cardText, cardV } from '../../core/content/cards';
+import { famURL, iconURL } from '../../render/icons';
+import { CARDS, FAMILIES, cardCost, cardText, cardV } from '../../core/content/cards';
 import { CREATURES } from '../../core/content/creatures';
 import { QUIRKS, STRATA } from '../../core/content/strata';
 import { EXPLORER_BY_ID } from '../../core/content/explorers';
 import { LORE_BY_ID } from '../../core/content/lore';
 import { computeSignal } from '../../core/signal';
 import {
-  aimedCells, cardBlocked, deployAt, exitOpen, forecast, mobAt, needsTarget, nothingLeft, playerBars, quietTurn, relayAt, tapActions,
+  aimedCells, cardBlocked, chainReady, deployAt, exitOpen, forecast, mobAt, needsTarget, nothingLeft, playerBars, quietTurn, relayAt, tapActions,
   travelLeg, travelMap, validTargets,
   type CaveEvent,
 } from '../../core/cave';
@@ -17,7 +17,7 @@ import { CORE, ctxOf, finishCave, runDescend, runEndTurn, runPlay, runTap, type 
 import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
 import { h, btn, clear, toast, modal, sleep, confirmModal } from '../dom';
-import { Q, appStrip, cardInfo, costPips, hpPill, kitModal, mobInfo, pauseMenu } from '../common';
+import { Q, appStrip, cardInfo, costPips, famStyle, hpPill, kitModal, mobInfo, pauseMenu } from '../common';
 
 interface Hint {
   id: string;
@@ -38,6 +38,10 @@ const HINTS: Hint[] = [
   {
     id: 'cards', when: (s) => s.cave.stepsTaken > 0,
     text: 'The cards below are your Kit. You draw 5 each turn and have 3 Energy to spend on them. Tap a card twice to use it, or drag it onto the cave. End Turn brings Steps and Energy back, and your lamp burns down by 1. With Auto end ticked, the turn ends by itself when you have nothing left to do.',
+  },
+  {
+    id: 'chain', when: (s) => Object.values(s.cave.chain ?? {}).some((n) => n >= 2),
+    text: 'You played two cards of one colour in a turn. That sets off a bonus, and each colour has its own: Lamp draws a card, Force hits harder, Signal adds a Bar, Spore spreads Poison. A card that would do it is ringed.',
   },
   {
     id: 'relay', when: (s) => s.cave.relays.some((r) => !r.on && s.cave.cells[r.cell].seen),
@@ -246,10 +250,10 @@ export class CaveScreen implements Screen {
 
   /** The number a Bars-scaled card would produce right now. */
   liveValue(card: CardInst): string | null {
-    const bars = playerBars(this.cave, this.ctx);
+    const bars = playerBars(this.cave, this.ctx) + (CARDS[card.id].fam === 'signal' && chainReady(this.cave, card.id) ? 1 : 0);
     const v = cardV(card.id, card.up);
     switch (card.id) {
-      case 'zap': case 'firewall': return String(v * bars);
+      case 'zap': case 'firewall': case 'broadcast': case 'laser': case 'wallofsound': return String(v * bars);
       case 'feedback': return String(bars * bars);
       case 'tuningfork': return String(bars + v);
       case 'surge': return String(v * this.cave.relays.filter((r) => r.on).length);
@@ -270,7 +274,8 @@ export class CaveScreen implements Screen {
       const d = CARDS[card.id];
       const blocked = cardBlocked(cave, ctx, card, sig);
       const live = this.liveValue(card);
-      const el = h('div', { class: `hcard r-${d.rarity} t-${d.type} ${this.sel === i ? 'sel' : ''} ${blocked ? 'poor' : ''}`, 'data-card': card.id },
+      const el = h('div', { class: `hcard t-${d.type} ${this.sel === i ? 'sel' : ''} ${blocked ? 'poor' : ''} ${!blocked && chainReady(cave, card.id) ? 'chain' : ''}`, style: famStyle(d.fam), 'data-card': card.id },
+        h('img', { class: 'fam', src: famURL(d.fam), alt: FAMILIES[d.fam].name }),
         h('div', { class: 'card-cost' }, costPips(cardCost(card.id, card.up))),
         h('img', { src: iconURL('card', card.id, 96), alt: '' }),
         h('div', { class: 'hname' }, d.name, card.up ? h('span', { class: 'up' }, '+') : null),
@@ -340,6 +345,7 @@ export class CaveScreen implements Screen {
       const live = this.liveValue(card);
       this.info.appendChild(h('span', null,
         h('b', { class: `t-${d.type}` }, d.name), cardText(card.id, card.up), ' ',
+        !blocked && chainReady(cave, card.id) ? h('em', null, `${FAMILIES[d.fam].name} chain: ${FAMILIES[d.fam].chain}. `) : null,
         blocked ? h('em', { class: 'bad' }, blocked) : needsTarget(card.id) ? h('em', { class: 'pulse' }, 'Tap a highlighted cell.') : h('em', { class: 'pulse' }, live !== null ? `Now: ${live}. Tap again to play.` : 'Tap again to play.'),
       ));
       return;
@@ -495,7 +501,7 @@ export class CaveScreen implements Screen {
 
   showPiles() {
     const cave = this.cave;
-    kitModal(cave.draw, { title: `Draw pile (${cave.draw.length})`, sub: `Shown in no particular order. Discard pile: ${cave.discard.length}. Used up this cave: ${cave.exhausted.length}.` });
+    kitModal(cave.draw, { title: `Draw pile (${cave.draw.length})`, sub: `Shown in no particular order. Discard pile: ${cave.discard.length + (cave.spent?.length ?? 0)}. Used up this cave: ${cave.exhausted.length}.` });
   }
 
   // drag & drop
@@ -714,7 +720,7 @@ export class CaveScreen implements Screen {
         case 'spawn': b.ring(cell, '#ff6a6a', b.cs, 0.5, 2); audio.sfx('moss'); await wait(140); break;
         case 'dig': b.burst(cell, b.pal.rockHi, 10, 60); audio.sfx('drill'); await wait(90); break;
         case 'beam':
-          b.flash(e.cells ?? [], e.id === 'blast' ? '#ffb03d' : '#ff3b3b', 0.5);
+          b.flash(e.cells ?? [], e.id === 'blast' ? '#ffb03d' : e.id === 'laser' ? '#3df5ff' : '#ff3b3b', 0.5);
           b.doShake(6);
           audio.sfx('burnout');
           await wait(280);
@@ -726,7 +732,7 @@ export class CaveScreen implements Screen {
           audio.sfx('select');
           break;
         case 'backup': toast('Cloud Backup restored you.', 'good'); audio.sfx('fullbars'); this.shownHp = cave.hp; this.renderTop(); await wait(300); break;
-        case 'light': b.float(cave.pos, `+${e.n ?? 0} Light`, b.pal.warm, 14); audio.sfx('fullbars'); break;
+        case 'light': b.float(cave.pos, `${(e.n ?? 0) < 0 ? '−' : '+'}${Math.abs(e.n ?? 0)} Light`, b.pal.warm, 14); audio.sfx('fullbars'); break;
         case 'gain': b.float(cave.pos, e.text ?? '', b.pal.warm, 14); audio.sfx('mult'); break;
         case 'drain': b.float(cell, 'DRAINED', '#ff6a6a', 12); break;
         case 'text': b.float(cave.pos, e.text ?? '', b.pal.signal, 14); break;

@@ -5,9 +5,16 @@ import type { CaveState } from './types';
 /** Per-run context that modifies rules (installed apps, explorer, difficulty patch). */
 export interface Ctx {
   apps: Set<string>;
+  /** level of each installed app; 1 if missing */
+  lv?: Record<string, number>;
   explorer: string;
   patch: number;
 }
+
+/** Level of an app: 0 if it is not installed. */
+export const lvl = (ctx: Ctx, id: string) => (ctx.apps.has(id) ? ctx.lv?.[id] ?? 1 : 0);
+/** The value an app has at its level, 0 if it is not installed. */
+export const at = (ctx: Ctx, id: string, values: number[]) => (ctx.apps.has(id) ? values[Math.min(values.length, lvl(ctx, id)) - 1] : 0);
 
 export const NB8 = [
   [-1, -1], [0, -1], [1, -1],
@@ -100,7 +107,7 @@ export function deadCells(cave: CaveState): Set<number> {
 
 export function sourcesOf(cave: CaveState, ctx: Ctx): Source[] {
   const out: Source[] = [];
-  const bonus = ctx.apps.has('meshproto') ? 1 : 0;
+  const bonus = lvl(ctx, 'meshproto');
   for (const r of cave.relays) if (r.on) out.push({ cell: r.cell, power: RELAY_POWER + bonus, kind: 'relay' });
   for (const d of cave.deploys) if (d.kind === 'hotspot') out.push({ cell: d.cell, power: d.v, kind: 'hotspot' });
   return out;

@@ -86,6 +86,14 @@ export interface CaveState {
   draw: CardInst[];
   discard: CardInst[];
   exhausted: CardInst[];
+  /** played this turn; joins the discard pile when the turn ends, so nothing can be drawn and played in a loop */
+  spent?: CardInst[];
+  /** cards of each family played this turn */
+  chain?: Record<string, number>;
+  /** this turn only: attack bonus, damage and Poison given to whatever hits you up close */
+  might?: number;
+  thorns?: number;
+  spines?: number;
   /** bonus Bars for the rest of this turn (Crystal Lens) */
   boost: number;
   /** bonus Energy / cards waiting for next turn (Battery Pack) */
@@ -137,6 +145,8 @@ export interface ShopState {
   rerollCost: number;
   removeCost: number;
   upgradeCost: number;
+  fuseCost?: number;
+  fused?: boolean;
   mealCost: number;
   removed?: boolean;
   ate?: boolean;
@@ -186,6 +196,8 @@ export interface RunState {
   kit: CardInst[];
   nextUid: number;
   apps: string[];
+  /** app levels above 1 */
+  appLv?: Record<string, number>;
   appSlots: number;
   phase: RunPhase;
   options: RouteOption[];
@@ -203,6 +215,8 @@ export interface RunState {
   poolCards: string[];
   poolApps: string[];
   removals: number;
+  /** fused cards made this run */
+  fused?: string[];
   /** caves started (difficulty index) */
   caveIndex: number;
   flags: Record<string, number>;
@@ -233,6 +247,8 @@ export interface Profile {
   cards: string[]; // unlocked locked-cards
   apps: string[]; // unlocked locked-apps
   lore: string[];
+  /** fusions discovered */
+  fusions: string[];
   /** creatures documented in the field guide */
   guide: string[];
   maxPatch: number;

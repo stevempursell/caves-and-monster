@@ -68,6 +68,14 @@ phone in your pocket) works, and where it does not.
 *stop → the Root*. Between caves you choose 1 of 3 cards (or an app), pick a route (caves have quirks
 that trade risk for reward), shop, rest at a spring, or meet one of the Mohofolk.
 
+**The deck is the build.** Every card belongs to one of four families, marked by colour and symbol. The second
+card of a family played in a turn sets off its chain: Signal +1 Bar, Force +2 damage, Lamp draws a card, Spore
+adds Poison to everything already poisoned. Twenty pairs, always within one family, fuse into a single stronger
+card at the Bazaar (once a visit, for Quartz) or at a Warm Spring (instead of resting or upgrading). Linked diamonds mark a card
+with a partner, filled when you hold it. An upgraded ingredient gives an upgraded result. Results stay "???"
+in the Archive until made once. A played card rests until the turn ends, so no hand can loop. Apps are
+the quiet half: passives that start small and gain a level when found again.
+
 **Between descents**: explorers, cards and apps unlock; packets and field-guide entries persist;
 Pressure levels 1–8 stack modifiers after each win; a Daily Descent gives everyone the same seed.
 
@@ -77,7 +85,7 @@ Pressure levels 1–8 stack modifiers after each win; a Daily Descent gives ever
 |---|---|
 | Simple rules | Walk, play cards, end turn. One screen. The whole rule set fits in six lines of help text. |
 | Decisions readable at a glance | Exact forecasts everywhere; no hidden rolls in combat. |
-| Synergies that emerge | Kit cards × apps × terrain × signal. Poison builds, relay builds, push-into-walls builds, dark-mode builds. |
+| Synergies that emerge | Families, chains and fusions; kit cards × apps × terrain × signal. Poison builds, relay builds, push-into-walls builds, dark-mode builds. |
 | Escalation | Bars multiply Tech; apps stack; upgraded cards; creatures and wardens scale to match. |
 | Short sessions | A cave is a few minutes. The run is saved after every action and resumes mid-turn. |
 | Identity | A borehole through coloured strata; a lamp in the dark; a phone that should not work. |
@@ -85,8 +93,8 @@ Pressure levels 1–8 stack modifiers after each win; a Daily Descent gives ever
 
 ## Content in this build
 
-- 34 cards (29 Gear/Tech in the base pool, 4 unlockable, plus starters), each with an upgrade
-- 26 apps (passives; 5 slots)
+- 48 cards in four families (4 unlockable), each with an upgrade, plus 20 fused cards
+- 27 apps (passives with up to 3 levels; 5 slots)
 - 8 creatures + 5 wardens, each with its own deterministic behaviour
 - 5 strata with their own palette, hazard, cave names and music mode
 - 10 cave quirks, 12 encounters, 28 data packets

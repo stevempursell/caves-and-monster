@@ -128,7 +128,7 @@ A WORLD THAT WAS ALREADY BUSY
 • 28 data packets to recover. Read enough of them and you will work out what they have been trying to tell us.
 
 BUILD A DIFFERENT KIT EVERY DESCENT
-• 34 cards and 26 apps, from Pickaxe and Flare to Two-Factor, Airplane Mode and Bat Courier.
+• 48 cards and 27 apps, from Pickaxe and Flare to Two-Factor, Airplane Mode and Bat Courier.
 • 4 explorers with different starting kits.
 • 8 Pressure levels, a daily descent, and an endless mode once you have seen the bottom.
 
@@ -188,7 +188,7 @@ Your phone has full signal. The only way out is down.
 
 ### What is in it
 
-- 34 cards and 26 passive apps (Two-Factor, Airplane Mode, Bat Courier…)
+- 48 cards and 27 passive apps (Two-Factor, Airplane Mode, Bat Courier…)
 - 13 creatures, 5 of them wardens with their own rules
 - 5 strata, 10 kinds of cave, 12 encounters with the locals
 - 4 explorers, 8 Pressure levels, a daily descent, endless mode
@@ -211,7 +211,7 @@ These are the captions on `store-1.jpg` … `store-6.jpg`, in store order.
 | 1 | The only way out is down | A fight in an early cave |
 | 2 | See every hit before it lands | A selected card with its targets and the turn forecast |
 | 3 | Fight where the signal is | Lit relays, Bars, a Tech card |
-| 4 | Build a kit from 34 cards and 26 apps | The Bazaar |
+| 4 | Build a kit from 48 cards and 27 apps | The Bazaar |
 | 5 | Five wardens are waiting | A warden cave |
 | 6 | Meet the neighbours | An encounter (the Toll Mole) and the Warm Spring |
 
@@ -310,7 +310,7 @@ three steps, three energy and five cards a turn, with a lamp that burns down as 
 behave predictably and the game shows the exact cost of ending each turn. Ancient relays flood the caves
 with signal that powers part of your deck. A descent is thirteen caves across five strata.
 
-**Fact list.** 34 cards · 26 apps · 13 creatures including 5 wardens · 5 strata · 10 cave types ·
+**Fact list.** 48 cards · 27 apps · 13 creatures including 5 wardens · 5 strata · 10 cave types ·
 12 encounters · 4 explorers · 8 Pressure levels · daily descent · endless mode · 28 lore packets ·
 offline, no account.
 
@@ -331,7 +331,7 @@ Built from `gameplay.mp4` plus text cards. No voice-over needed.
 | 3–9 s | Walking into a dark cave, creatures waking | *Something was expecting you.* |
 | 9–15 s | Selecting a card, targets light up, forecast on End Turn | *See every hit before it lands.* |
 | 15–20 s | Switching on a relay, Bars rise, a Tech card lands | *Fight where the signal is.* |
-| 20–25 s | Quick cuts: reward choice, Bazaar, a warden | *34 cards. 26 apps. 5 wardens.* |
+| 20–25 s | Quick cuts: reward choice, Bazaar, a warden | *48 cards. 27 apps. 5 wardens.* |
 | 25–30 s | Key art with logo | *DIMWIT. The only way out is down.* |
 
 ---

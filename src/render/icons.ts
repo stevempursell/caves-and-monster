@@ -1,5 +1,6 @@
 // Procedural vector icons in one consistent style: chunky dark outline, two-tone fills, glowing accents.
 // Everything is drawn in a 100×100 box centred on (0,0) → (-50..50).
+import { CARDS, FAMILIES, FUSIONS, type Family } from '../core/content/cards';
 
 type C = CanvasRenderingContext2D;
 
@@ -266,6 +267,107 @@ const CARD_DRAW: Record<string, (c: C) => void> = {
   },
 };
 
+Object.assign(CARD_DRAW, {
+  voicemail: (c) => {
+    rr(c, -38, -26, 76, 50, 9); fillStroke(c, '#22243a');
+    glow(c, SIG, 10, () => { for (const x of [-18, 18]) { circle(c, x, -4, 11); c.lineWidth = 6; c.strokeStyle = SIG; c.stroke(); } line(c, [-18, 7, 18, 7], 6, SIG); });
+    circle(c, 34, -24, 11); fillStroke(c, RED, 4);
+  },
+  boulder: (c) => {
+    poly(c, [-14, -30, 14, -32, 34, -10, 32, 16, 10, 32, -16, 28, -30, 6]); fillStroke(c, STEEL);
+    line(c, [-6, -16, 6, -4, 2, 12], 4); line(c, [16, -14, 22, 2], 4);
+    line(c, [-46, -14, -34, -14], 5, '#fff'); line(c, [-48, 6, -38, 6], 5, '#fff'); line(c, [-44, 26, -30, 26], 5, '#fff');
+  },
+  windup: (c) => {
+    c.beginPath(); c.arc(0, 0, 28, -0.3, Math.PI * 1.45); c.lineWidth = 15; c.strokeStyle = INK; c.lineCap = 'round'; c.stroke(); c.lineWidth = 8; c.strokeStyle = '#ff9a4a'; c.stroke();
+    poly(c, [2, -46, 26, -28, 0, -12]); fillStroke(c, '#ff9a4a', 5);
+    circle(c, 0, 0, 11); fillStroke(c, BONE, 5);
+  },
+  glowstick: (c) => {
+    glow(c, GREEN, 18, () => { bar(c, [-22, 26, 20, -24], 13, GREEN); });
+    line(c, [-14, 14, 14, -20], 4, '#eaffea');
+    for (const [x, y] of [[-30, -18], [30, 14], [6, 36]]) dot(c, x, y, 4, WARM);
+  },
+  highbeam: (c) => {
+    glow(c, WARM, 14, () => { poly(c, [-6, -12, 42, -34, 42, 34, -6, 12]); c.fillStyle = '#ffe9a8'; c.fill(); });
+    poly(c, [-38, -10, -14, -10, -2, -20, -2, 20, -14, 10, -38, 10]); fillStroke(c, '#3a3f58');
+    line(c, [-30, 0, -22, 0], 5, WARM);
+  },
+  mirror: (c) => {
+    c.beginPath(); c.moveTo(0, -38); c.lineTo(32, -24); c.quadraticCurveTo(32, 20, 0, 40); c.quadraticCurveTo(-32, 20, -32, -24); c.closePath(); fillStroke(c, '#bfe9f5');
+    line(c, [-14, 10, 12, -22], 6, '#fff'); line(c, [2, 18, 18, -4], 4, '#fff');
+  },
+  stove: (c) => {
+    rr(c, -32, 10, 64, 26, 6); fillStroke(c, '#3a3f58'); line(c, [-18, 23, 18, 23], 4, STEEL);
+    glow(c, WARM, 14, () => { c.beginPath(); c.moveTo(0, -36); c.bezierCurveTo(30, -10, 20, 8, 0, 8); c.bezierCurveTo(-20, 8, -26, -10, -8, -18); c.closePath(); fillStroke(c, '#ff9a4a', 5); });
+    dot(c, 0, -4, 7, '#ffe27a');
+  },
+  oil: (c) => {
+    poly(c, [-10, -30, 10, -30, 10, -14, 26, 4, 26, 34, -26, 34, -26, 4, -10, -14]); fillStroke(c, '#6d5030');
+    rr(c, -26, 10, 52, 24, 2); c.fillStyle = WARM; c.fill(); line(c, [-26, 10, 26, 10], 4);
+    glow(c, RED, 14, () => { c.beginPath(); c.moveTo(0, -50); c.quadraticCurveTo(14, -34, 0, -28); c.quadraticCurveTo(-14, -34, 0, -50); c.fillStyle = '#ff9a4a'; c.fill(); });
+  },
+  dart: (c) => {
+    bar(c, [-24, 26, 18, -18], 6, '#7fbf4a'); poly(c, [12, -26, 38, -38, 26, -12]); fillStroke(c, MOSS, 5);
+    poly(c, [-34, 18, -20, 18, -20, 34, -36, 40]); fillStroke(c, VIOLET, 5);
+    dot(c, 34, -8, 5, MOSS); dot(c, 40, 8, 3.5, MOSS);
+  },
+  puffball: (c) => {
+    c.beginPath(); c.arc(0, 8, 28, Math.PI * 0.85, Math.PI * 0.15); c.quadraticCurveTo(0, 44, -26, 20); c.closePath(); fillStroke(c, BONE);
+    glow(c, MOSS, 12, () => { for (const [x, y, r] of [[0, -30, 7], [-18, -36, 5], [18, -38, 6], [-32, -24, 4], [32, -22, 4]]) dot(c, x, y, r, MOSS); });
+    dot(c, -10, 8, 4, '#a89f8e'); dot(c, 8, 16, 3.5, '#a89f8e');
+  },
+  mosscloak: (c) => {
+    c.beginPath(); c.moveTo(0, -38); c.bezierCurveTo(30, -30, 34, 10, 36, 36); c.lineTo(-36, 36); c.bezierCurveTo(-34, 10, -30, -30, 0, -38); fillStroke(c, '#5a8f3a');
+    c.beginPath(); c.arc(0, -10, 13, 0, Math.PI * 2); fillStroke(c, INK, 3); eyes(c, 0, -10, 5, 3.5, WARM, false);
+    for (const [x, y] of [[-20, 16], [18, 10], [0, 24], [24, 28], [-26, 30]]) dot(c, x, y, 4, MOSS);
+  },
+  compost: (c) => {
+    poly(c, [-30, -8, 30, -8, 24, 36, -24, 36]); fillStroke(c, '#7a5534'); for (const y of [6, 20]) line(c, [-26, y, 26, y], 4);
+    c.beginPath(); c.moveTo(0, -10); c.quadraticCurveTo(-26, -20, -22, -40); c.quadraticCurveTo(0, -34, 0, -10); fillStroke(c, GREEN, 5);
+    c.beginPath(); c.moveTo(2, -10); c.quadraticCurveTo(6, -30, 26, -32); c.quadraticCurveTo(26, -12, 2, -10); fillStroke(c, MOSS, 5);
+  },
+  leech: (c) => {
+    rr(c, -24, -20, 48, 56, 10); fillStroke(c, '#bfe9f5'); rr(c, -26, -34, 52, 14, 4); fillStroke(c, '#a9774a');
+    c.beginPath(); c.moveTo(-10, 24); c.bezierCurveTo(18, 22, -16, 4, 8, -6); c.lineWidth = 15; c.strokeStyle = INK; c.lineCap = 'round'; c.stroke(); c.lineWidth = 9; c.strokeStyle = '#b04a6a'; c.stroke();
+    dot(c, 8, -7, 3, '#fff');
+  },
+  harvest: (c) => {
+    bar(c, [-8, 38, -8, 4], 8, '#a9774a');
+    c.beginPath(); c.arc(4, -8, 28, Math.PI * 0.85, Math.PI * 1.95); c.quadraticCurveTo(8, -34, -14, 4); c.closePath(); fillStroke(c, STEEL);
+    dot(c, 26, 18, 6, MOSS); dot(c, 34, 30, 4, MOSS); dot(c, 16, 32, 4, MOSS);
+  },
+} satisfies Record<string, (c: C) => void>);
+
+/** A fused card shows the two it was made from, locked together inside a ring of the family's colour. */
+for (const f of FUSIONS) {
+  const [a, b] = f.from!, color = FAMILIES[f.fam].color;
+  CARD_DRAW[f.id] = (c) => {
+    glow(c, color, 16, () => { circle(c, 0, 0, 43); c.fillStyle = '#171126'; c.fill(); c.lineWidth = 5; c.strokeStyle = color; c.stroke(); });
+    c.save(); c.translate(-13, -11); c.scale(0.58, 0.58); CARD_DRAW[a](c); c.restore();
+    c.save(); c.translate(14, 13); c.scale(0.58, 0.58); CARD_DRAW[b](c); c.restore();
+  };
+}
+
+/** Family symbols: plain shapes that read at 14 px, so colour is never the only clue. */
+const FAM_DRAW: Record<Family, (c: C, col: string) => void> = {
+  signal: (c, col) => { dot(c, 0, 30, 10, col); arcs(c, 0, 30, 2, 29, 25, col, 13, 0.8); },
+  force: (c, col) => { for (const y of [-6, 26]) line(c, [-30, y, 0, y - 28, 30, y], 15, col); },
+  lamp: (c, col) => {
+    dot(c, 0, 0, 17, col);
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; line(c, [Math.cos(a) * 30, Math.sin(a) * 30, Math.cos(a) * 41, Math.sin(a) * 41], 11, col); }
+  },
+  spore: (c, col) => { c.beginPath(); c.arc(0, -2, 38, Math.PI, 0); c.closePath(); c.fillStyle = col; c.fill(); rr(c, -11, 2, 22, 38, 8); c.fill(); },
+};
+/** Two linked diamonds: hollow if the card has a partner somewhere, solid if you already hold it. */
+function fuseMark(c: C, col: string, solid: boolean) {
+  for (const x of [-17, 17]) {
+    poly(c, [x, -34, x + 27, 0, x, 34, x - 27, 0]);
+    if (solid) { c.fillStyle = col; c.globalAlpha = 0.75; c.fill(); c.globalAlpha = 1; }
+    c.lineWidth = 9; c.lineJoin = 'round'; c.strokeStyle = solid ? '#fff' : col; c.stroke();
+  }
+}
+
 // ---------------------------------------------------------------- creatures
 
 const MOB_DRAW: Record<string, (c: C) => void> = {
@@ -424,6 +526,25 @@ function drawFrom(table: Record<string, (c: C, o: IconOpts) => void>, c: C, id: 
   c.restore();
 }
 
+const urlOf = (px: number, f: (c: C) => void) => {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = px;
+  const c = cv.getContext('2d')!;
+  c.translate(px / 2, px / 2);
+  c.scale(px / 100, px / 100);
+  f(c);
+  return cv.toDataURL();
+};
+const cached = (key: string, f: () => string) => {
+  if (!urlCache.has(key)) urlCache.set(key, f());
+  return urlCache.get(key)!;
+};
+export const famURL = (fam: Family) => cached('fam:' + fam, () => urlOf(64, (c) => FAM_DRAW[fam](c, FAMILIES[fam].color)));
+export const fuseURL = (id: string, solid: boolean) => {
+  const fam = CARDS[id].fam;
+  return cached(`fuse:${fam}:${solid}`, () => urlOf(64, (c) => fuseMark(c, FAMILIES[fam].color, solid)));
+};
+
 export const drawCard = (c: C, id: string, x: number, y: number, size: number, o: IconOpts = {}) => drawFrom(CARD_DRAW, c, id, x, y, size, o);
 export const drawMob = (c: C, id: string, x: number, y: number, size: number, o: IconOpts = {}) => drawFrom(MOB_DRAW, c, id, x, y, size, o);
 export const drawThing = (c: C, id: string, x: number, y: number, size: number, o: IconOpts = {}) => drawFrom(THING_DRAW, c, id, x, y, size, o);
@@ -431,7 +552,7 @@ export const drawThing = (c: C, id: string, x: number, y: number, size: number, 
 const GLYPH: Record<string, string> = {
   torch: '✦', pedometer: '»', autobright: '☀', vitals: '♥', twofactor: '2F', autoreply: '↩', interest: '%', loyalty: '−%', admin: '#',
   hotspothero: '∞', journal: '✎', filter: '◎', delivery: '➤', unlimited: '+1', roaming: 'R', pockets: '+H', strobe: '✺', push: '!',
-  streak: '↑', meshproto: '⋈', mohomaps: '⌖', darkmode: '◐', airplane: '✈', fivebars: '5', duplicate: '×2', backup: '☁',
+  streak: '↑', culture: '❋', meshproto: '⋈', mohomaps: '⌖', darkmode: '◐', airplane: '✈', fivebars: '5', duplicate: '×2', backup: '☁',
 };
 
 /** App tile: a rounded phone-icon square with a glyph, tinted by rarity. */

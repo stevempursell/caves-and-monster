@@ -23,17 +23,17 @@ export const EXPLORERS: ExplorerDef[] = [
   },
   {
     id: 'forager', name: 'Sporewright Ulm', title: 'The Forager',
-    knack: 'Green Thumb: Poison you inflict fades half as fast.',
+    knack: 'Green Thumb: whenever you Poison a creature, it gets 1 more.',
     bio: 'Votes in the Commons. Has been outvoted by a mushroom. Left to see if the surface is real.',
-    kit: ['pickaxe', 'pickaxe', 'sling', 'sporebomb', 'mycelium', 'brace', 'brace', 'brace', 'ration', 'flare'],
-    hp: 22, quartz: 15, unlock: 'Get past the Bloom (Stratum II).', color: '#b6ff5c',
+    kit: ['pickaxe', 'pickaxe', 'sling', 'sporebomb', 'mycelium', 'brace', 'brace', 'brace', 'ration', 'glowstick'],
+    hp: 18, quartz: 15, unlock: 'Get past the Bloom (Stratum II).', color: '#b6ff5c',
   },
   {
     id: 'courier', name: 'Basalta Quickstep', title: 'The Courier',
-    knack: 'Thirty Minutes Or Less: +1 Step every turn. Starts with 20 max HP.',
+    knack: 'Thirty Minutes Or Less: +1 Step every turn. Starts with 15 max HP.',
     bio: 'Ministry parcel runner, badge no. 7. Badges 1 to 6 are still in a queue.',
     kit: ['pickaxe', 'pickaxe', 'dash', 'dash', 'shove', 'sling', 'brace', 'brace', 'hustle', 'snare'],
-    hp: 20, quartz: 15, unlock: 'Get past the Auditor (Stratum III).', color: '#ff9a4a',
+    hp: 15, quartz: 15, unlock: 'Get past the Auditor (Stratum III).', color: '#ff9a4a',
   },
   {
     id: 'cantor', name: 'Cantor Vey', title: 'The Cantor',

@@ -47,14 +47,20 @@ export function nextAction(run: RunState): BotAction | null {
 
 let A: Actor;
 
-const ATTACKS = new Set(['pickaxe', 'sling', 'zap', 'rebar', 'feedback', 'dash', 'shove', 'dynamite', 'sporebomb', 'tuningfork', 'surge', 'snapshot', 'overgrowth', 'translate', 'meshnet']);
+const ATTACKS = new Set(['pickaxe', 'sling', 'zap', 'rebar', 'feedback', 'dash', 'shove', 'dynamite', 'sporebomb', 'tuningfork', 'surge', 'snapshot', 'overgrowth', 'translate', 'meshnet',
+  'boulder', 'highbeam', 'oil', 'dart', 'puffball', 'harvest', 'broadcast', 'laser', 'wallofsound', 'jackhammer', 'bombsling', 'batteringrun', 'grapple',
+  'burningglass', 'selfiestand', 'mushroomcloud', 'quillburst', 'reaper', 'holdmusic', 'blindguard', 'flare']);
+const BLOCKS = ['wallofsound', 'livingcoat', 'firewall', 'mirror', 'mosscloak', 'blindguard', 'brace'];
+
+/** Damage a stack of Poison will do before it fades or the creature dies. */
+const poisonWorth = (p: number, hp: number) => Math.min(hp, (p * (p + 1)) / 2) * 0.75;
 
 function threat(cave: CaveState) {
   return cave.mobs.filter((m) => m.awake && cave.cells[m.cell].seen);
 }
 
 /** Value of a card play: damage dealt and creatures removed, judged on a copy. */
-function attackValue(run: RunState, i: number, target: number): number {
+function attackValue(run: RunState, i: number, target: number, danger: number): number {
   const cave = run.cave!;
   const ctx = ctxOf(run);
   const { res, after } = previewPlay(cave, ctx, new Rng(run.rng), i, target);
@@ -64,8 +70,9 @@ function attackValue(run: RunState, i: number, target: number): number {
     const a = after.mobs.find((x) => x.uid === m.uid);
     const w = m.awake ? 1 : 0.5;
     if (!a) v += (m.hp + 6 + m.atk * 2) * w;
-    else v += ((m.hp - a.hp) + (a.stun > m.stun ? m.atk * 1.5 : 0) + (a.docile > m.docile ? m.atk * 2.5 : 0) + (a.poison - m.poison) * 1.6) * w;
+    else v += ((m.hp - a.hp) + (a.stun > m.stun ? m.atk * 1.5 : 0) + (a.docile > m.docile ? m.atk * 2.5 : 0) + poisonWorth(a.poison, a.hp) - poisonWorth(m.poison, m.hp)) * w;
   }
+  v += Math.min(Math.max(0, danger - cave.block), after.block - cave.block);
   v -= (cave.hp - after.hp) * 2.5;
   if (after.phase === 'dead') v -= 100;
   if (after.phase === 'won') v += 50;
@@ -77,12 +84,13 @@ function bestAttack(run: RunState): { i: number; target: number; v: number } | n
   const cave = run.cave!;
   const ctx = ctxOf(run);
   let best: { i: number; target: number; v: number } | null = null;
+  const danger = threat(cave).length ? forecast(cave, ctx).damage : 0;
   cave.hand.forEach((c, i) => {
     if (!ATTACKS.has(c.id) || cardBlocked(cave, ctx, c)) return;
     const targets = needsTarget(c.id) ? validTargets(cave, ctx, c) : [-1];
     for (const t of targets) {
-      if (c.id === 'pickaxe' && t >= 0 && !cave.mobs.some((m) => m.cell === t)) continue; // no idle digging
-      const v = attackValue(run, i, t);
+      if (CARDS[c.id].target === 'strike' && t >= 0 && !cave.mobs.some((m) => m.cell === t)) continue; // no idle digging
+      const v = attackValue(run, i, t, danger);
       if (v > 1.2 && (!best || v > best.v)) best = { i, target: t, v };
     }
   });
@@ -197,10 +205,24 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
     // free value first
     if (foes.length && playerBars(cave, ctx) > 0 && cave.hand.some((c) => CARDS[c.id].type === 'tech' && ATTACKS.has(c.id)) && playIf(run, 'lens')) continue;
     const atk = bestAttack(run);
+    // a bonus for the turn goes first, if there are attacks to follow it
+    const swings = cave.hand.filter((c) => ATTACKS.has(c.id) && !cardBlocked(cave, ctx, c)).length;
+    if (atk && swings && (playIf(run, 'fulltilt') || playIf(run, 'windup'))) continue;
     if (atk) { A.play(atk.i, atk.target); continue; }
-    if (cave.hp <= cave.maxHp - 5 && (playIf(run, 'firstaid') || playIf(run, 'ration'))) continue;
-    if (cave.light <= 3 && playIf(run, 'lantern')) continue;
-    if (cave.energy >= 2 && (playIf(run, 'thermos') || playIf(run, 'ping'))) continue;
+    if (cave.hp <= cave.maxHp - 5 && (playIf(run, 'properlunch') || playIf(run, 'hearth') || playIf(run, 'firstaid') || playIf(run, 'ration') || playIf(run, 'stove'))) continue;
+    if (cave.hp <= cave.maxHp - 3) {
+      const i = cave.hand.findIndex((c) => c.id === 'leech');
+      const m = i < 0 || cardBlocked(cave, ctx, cave.hand[i]) ? undefined : cave.mobs.filter((x) => x.poison >= 3 && validTargets(cave, ctx, cave.hand[i]).includes(x.cell)).sort((a, b) => b.poison - a.poison)[0];
+      if (m && A.play(i, m.cell)) continue;
+    }
+    if (cave.light <= 3 && (playIf(run, 'hearth') || playIf(run, 'lantern') || playIf(run, 'stove'))) continue;
+    if (cave.energy >= 2 && (playIf(run, 'dynamo') || playIf(run, 'voicemail') || playIf(run, 'thermos') || playIf(run, 'ping'))) continue;
+    if (cave.energy >= 1 && cave.hand.some((c) => c.id === 'glowstick')) {
+      const i = cave.hand.findIndex((c) => c.id === 'glowstick');
+      const t = validTargets(cave, ctx, cave.hand[i]).sort((a, b) => Number(cave.cells[a].seen) - Number(cave.cells[b].seen))[0];
+      if (t !== undefined && A.play(i, t)) continue;
+    }
+    if (foes.length && cave.energy >= 2 && cave.hand.length >= 3 && !swings && playIf(run, 'compost')) continue;
     if (foes.length && playIf(run, 'adrenaline')) continue;
     // switch on a relay we are standing beside
     const taps = tapActions(cave, ctx);
@@ -272,7 +294,7 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
     if (c.phase !== 'play') return;
     const f = forecast(c, ctx).damage;
     if (f <= 0) break;
-    if (!(playIf(run, 'firewall') || playIf(run, 'brace'))) break;
+    if (!BLOCKS.some((id) => playIf(run, id))) break;
   }
   if (run.cave!.phase === 'play') A.endTurn();
 }

@@ -16,6 +16,7 @@ export function defaultProfile(): Profile {
     apps: [],
     lore: [],
     guide: [],
+    fusions: [],
     maxPatch: 0,
     wins: 0,
     runs: 0,
@@ -79,6 +80,7 @@ export function reportRun(profile: Profile, run: RunState): Unlock[] {
   profile.deepest = Math.max(profile.deepest, depth);
   for (const l of run.lore) if (!profile.lore.includes(l) && LORE_BY_ID[l]) profile.lore.push(l);
   for (const g of run.photos) if (!profile.guide.includes(g) && CREATURES[g]) profile.guide.push(g);
+  for (const f of run.fused ?? []) if (!profile.fusions.includes(f) && CARDS[f]) profile.fusions.push(f);
   profile.tutorialDone = true;
   if (won) {
     profile.wins++;

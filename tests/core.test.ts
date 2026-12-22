@@ -5,9 +5,9 @@ import { generateCave } from '../src/core/gen';
 import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
 import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
 import { defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
-import { newRun, chooseOption, finishCave, advance, installApp, shopBuy, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
-import { CARDS, CARD_LIST, cardText } from '../src/core/content/cards';
-import { APP_LIST } from '../src/core/content/apps';
+import { newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
+import { CARDS, CARD_LIST, FUSIONS, cardText, partnerHeld } from '../src/core/content/cards';
+import { APP_LIST, appText } from '../src/core/content/apps';
 import { CREATURES } from '../src/core/content/creatures';
 import { EXPLORERS } from '../src/core/content/explorers';
 import { STRATA } from '../src/core/content/strata';
@@ -44,6 +44,9 @@ describe('content', () => {
     for (const c of CARD_LIST) expect(cardText(c.id).length).toBeGreaterThan(5);
     for (const c of CARD_LIST) expect(cardText(c.id, true)).not.toMatch(/\{/);
     expect(new Set(APP_LIST.map((a) => a.id)).size).toBe(APP_LIST.length);
+    for (const a of APP_LIST) expect(new Set(a.levels).size).toBe(a.levels.length);
+    for (const f of FUSIONS) for (const id of f.from!) { expect(CARDS[id].fam, f.id).toBe(f.fam); expect(CARDS[id].from).toBeUndefined(); expect(CARDS[id].locked).toBeFalsy(); }
+    expect(new Set(FUSIONS.map((f) => [...f.from!].sort().join())).size).toBe(FUSIONS.length);
     for (const e of EXPLORERS) for (const id of e.kit) expect(CARDS[id], `${e.id}:${id}`).toBeTruthy();
     for (const s of STRATA) expect(CREATURES[s.boss].boss).toBe(true);
   });
@@ -67,6 +70,7 @@ describe('signal', () => {
     cave.pos = cave.relays[0].cell + 1;
     expect(playerBars(cave, ctx())).toBe(3);
     expect(playerBars(cave, ctx(['unlimited']))).toBe(4);
+    expect(playerBars(cave, { ...ctx(['unlimited']), lv: { unlimited: 3 } })).toBe(5);
     expect(playerBars(cave, ctx([], 'cantor'))).toBe(4);
     cave.pos = cave.start;
     expect(playerBars(cave, ctx())).toBe(0);
@@ -178,7 +182,11 @@ describe('moving and acting', () => {
     endTurn(dm, ctx(['darkmode']), new Rng(1));
     endTurn(dm, ctx(['darkmode']), new Rng(1));
     endTurn(dm, ctx(['darkmode']), new Rng(1));
-    expect(dm.hp).toBe(17);
+    expect(dm.hp).toBe(15); // 1, 2, 2
+    const d2 = room([], ['darkmode']);
+    d2.light = 1;
+    for (let k = 0; k < 3; k++) endTurn(d2, { ...ctx(['darkmode']), lv: { darkmode: 2 } }, new Rng(1));
+    expect(d2.hp).toBe(17); // 1 a turn
   });
   it('descends only from the way down', () => {
     const cave = room([]);
@@ -248,8 +256,16 @@ describe('run flow', () => {
     expect(installApp(run, 'vitals')).toBe(false);
     const hp = run.maxHp;
     expect(installApp(run, 'vitals', 0)).toBe(true);
-    expect(run.maxHp).toBe(hp + 5);
+    expect(run.maxHp).toBe(hp + 3);
     expect(run.apps.length).toBe(5);
+    // finding it again raises its level without needing room
+    expect(installApp(run, 'vitals')).toBe(true);
+    expect([run.maxHp, appLevel(run, 'vitals'), run.apps.length]).toEqual([hp + 5, 2, 5]);
+    expect(installApp(run, 'vitals')).toBe(true);
+    expect(installApp(run, 'vitals')).toBe(false);
+    expect(appText('vitals', 3)).toContain('+8');
+    installApp(run, 'torch', run.apps.indexOf('vitals'));
+    expect([run.maxHp, appLevel(run, 'vitals')]).toEqual([hp, 0]);
     expect(runScore(run)).toBeGreaterThan(0);
     // bazaar
     while (run.phase !== 'shop') {
@@ -308,6 +324,99 @@ describe('run flow', () => {
     quit.stats.startedAt = 3; quit.phase = 'over';
     reportRun(profile, quit); // abandoned before doing anything
     expect(profile.history.length).toBe(2);
+  });
+});
+
+describe('families and fusion', () => {
+  const all = ctx();
+  it('the second card of a colour sets off its chain, once a turn', () => {
+    const cave = room(['brace', 'brace', 'brace', 'sling', 'zap', 'thermos', 'flare']);
+    cave.energy = 9;
+    const names = () => cave.hand.map((c) => c.id);
+    const play = (id: string, target = -1) => playCard(cave, all, new Rng(1), names().indexOf(id), target);
+    cave.draw = [{ uid: 90, id: 'sling' }, { uid: 91, id: 'sling' }];
+    cave.hand = ['brace', 'brace', 'brace'].map((id, i) => ({ uid: 80 + i, id }));
+    play('brace');
+    expect(cave.hand.length).toBe(2);
+    expect(play('brace').events.some((e) => e.id === 'chain')).toBe(true);
+    expect(cave.hand.length).toBe(2); // one played, one drawn
+    expect(play('brace').events.some((e) => e.id === 'chain')).toBe(false);
+    endTurn(cave, all, new Rng(1));
+    expect(cave.chain).toEqual({});
+  });
+  it('Force and Signal chains count for the card that sets them off', () => {
+    const cave = room(['sling', 'sling', 'zap', 'zap']);
+    cave.energy = 9;
+    cave.pos = cave.relays[0].cell + 1; // 3 Bars
+    cave.hand = ['sling', 'sling', 'zap', 'zap'].map((id, i) => ({ uid: 80 + i, id }));
+    const m = makeMob(cave, all, 'grub', cave.pos + 2, true);
+    m.hp = m.maxHp = 200;
+    cave.mobs = [m];
+    const hit = () => { const hp = m.hp; playCard(cave, all, new Rng(1), 0, m.cell); return hp - m.hp; };
+    expect([hit(), hit()]).toEqual([3, 5]);
+    cave.might = 0;
+    expect([hit(), hit()]).toEqual([6, 8]);
+  });
+  it('a card played this turn cannot be drawn again until the next', () => {
+    const cave = room(['ping', 'ping']);
+    cave.pos = cave.relays[0].cell + 1;
+    cave.hand = [{ uid: 1, id: 'ping' }, { uid: 2, id: 'ping' }];
+    cave.draw = []; cave.discard = [];
+    let n = 0;
+    while (cave.hand.length && n < 20) { playCard(cave, all, new Rng(1), 0); n++; }
+    expect(n).toBe(2);
+    endTurn(cave, all, new Rng(1));
+    expect(cave.hand.length).toBe(2);
+  });
+  it('every card can be played, upgraded or not, and nothing goes missing', () => {
+    for (const def of CARD_LIST) for (const up of [false, true]) {
+      const cave = room(['brace', 'brace', 'brace']);
+      cave.energy = 9;
+      cave.pos = cave.relays[0].cell + 1;
+      cave.hp = 10;
+      cave.hand = [{ uid: 80, id: def.id, up }, { uid: 81, id: 'sling' }];
+      cave.cells[cave.pos + 7].t = 'rock';
+      cave.relays.push({ cell: 6, on: false });
+      cave.cells[6].seen = true;
+      for (const c of [cave.pos + 2, cave.pos - 7]) { const m = makeMob(cave, all, 'shell', c, true); m.poison = 3; cave.mobs.push(m); }
+      const total = () => [cave.hand, cave.draw, cave.discard, cave.exhausted, cave.spent ?? []].flat().length;
+      const before = total();
+      const targets = CARDS[def.id].target === 'none' ? [-1] : validTargets(cave, all, cave.hand[0]);
+      expect(targets.length, def.id).toBeGreaterThan(0);
+      expect(playCard(cave, all, new Rng(1), 0, targets[0]).ok, def.id).toBe(true);
+      expect(total(), def.id).toBe(before);
+      expect(new Set(cave.mobs.map((m) => m.cell)).size, def.id).toBe(cave.mobs.length);
+      expect(cave.mobs.some((m) => m.cell === cave.pos), def.id).toBe(false);
+      forecast(cave, all);
+      endTurn(cave, all, new Rng(1));
+    }
+  });
+  it('two cards become one, at the Bazaar once a visit and at a spring instead of resting', () => {
+    const profile = defaultProfile();
+    profile.tutorialDone = true;
+    const run = newRun(profile, { explorer: 'surveyor', seed: 5 });
+    expect(run.poolCards.some((id) => CARDS[id].from)).toBe(false);
+    run.kit = ['brace', 'flare', 'pickaxe', 'rebar', 'brace'].map((id, i) => ({ uid: 100 + i, id, up: id === 'rebar' || undefined }));
+    expect(partnerHeld('rebar', run.kit)).toBe('pickaxe');
+    expect(partnerHeld('zap', run.kit)).toBeUndefined();
+    expect(fusionsIn(run)).toEqual([{ into: 'jackhammer', up: true }, { into: 'blindguard', up: false }]);
+    run.phase = 'shop';
+    run.shop = { items: [], rerollCost: 5, removeCost: 20, upgradeCost: 25, mealCost: 12, fuseCost: 20 };
+    run.quartz = 19;
+    expect(shopFuse(run, 'jackhammer')).toBe(false);
+    run.quartz = 100;
+    expect(shopFuse(run, 'laser')).toBe(false);
+    expect(shopFuse(run, 'jackhammer')).toBe(true);
+    expect(run.quartz).toBe(80);
+    expect(run.kit.map((c) => c.id).sort()).toEqual(['brace', 'brace', 'flare', 'jackhammer']);
+    expect(run.kit.find((c) => c.id === 'jackhammer')!.up).toBe(true);
+    expect(shopFuse(run, 'blindguard')).toBe(false); // one a visit
+    run.phase = 'spring'; run.springDone = false;
+    expect(springFuse(run, 'blindguard')).toBe(true);
+    expect(run.springDone).toBe(true);
+    run.phase = 'over';
+    reportRun(profile, run);
+    expect(profile.fusions.sort()).toEqual(['blindguard', 'jackhammer']);
   });
 });
 

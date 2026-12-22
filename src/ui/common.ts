@@ -1,11 +1,12 @@
 import type { App } from './app';
 import type { CardInst, RunState } from '../core/types';
-import { CARDS, cardText, cardCost, cardRange } from '../core/content/cards';
-import { APPS } from '../core/content/apps';
+import { CARDS, FAMILIES, cardText, cardCost, cardRange, partnersOf, partnerHeld, type Family } from '../core/content/cards';
+import { APPS, appText } from '../core/content/apps';
 import { CREATURES } from '../core/content/creatures';
 import { STRATA } from '../core/content/strata';
-import { plan, CORE, stratumIndex } from '../core/run';
-import { iconURL } from '../render/icons';
+import { plan, CORE, stratumIndex, appLevel, fusionsIn } from '../core/run';
+import { iconURL, famURL, fuseURL } from '../render/icons';
+import { audio } from '../audio/audio';
 import { h, btn, modal } from './dom';
 
 export const Q = '◆';
@@ -39,51 +40,79 @@ export function cardTag(id: string, up?: boolean): string {
   return parts.filter(Boolean).join(' · ');
 }
 
-export function cardCard(id: string, up = false, opts: { onTap?: () => void; cls?: string; price?: number } = {}) {
+const famIcon = (fam: Family) => h('img', { class: 'fam', src: famURL(fam), alt: FAMILIES[fam].name });
+export const famStyle = (fam?: Family) => (fam ? `--fam:${FAMILIES[fam].color}` : '');
+
+/** The fusion mark for a card, given what else is in the kit. */
+export function fuseIcon(id: string, kit: CardInst[] = []) {
+  if (!partnersOf(id).length) return null;
+  const held = !!partnerHeld(id, kit);
+  return h('img', { class: `fuse-mark ${held ? 'held' : ''}`, src: fuseURL(id, held), alt: held ? 'Can fuse with a card you have' : 'Can fuse' });
+}
+
+/** `kit`: the cards already held, so the card can show whether its partner is among them. */
+export function cardCard(id: string, up = false, opts: { onTap?: () => void; cls?: string; price?: number; kit?: CardInst[]; offer?: boolean } = {}) {
   const d = CARDS[id];
-  return h('div', { class: `card r-${d.rarity} t-${d.type} ${opts.cls ?? ''}`, onTap: opts.onTap },
+  const partner = opts.offer && opts.kit ? partnerHeld(id, opts.kit) : undefined;
+  return h('div', { class: `card r-${d.rarity} t-${d.type} ${opts.cls ?? ''}`, style: famStyle(d.fam), onTap: opts.onTap },
     h('div', { class: 'card-cost' }, costPips(cardCost(id, up))),
+    h('div', { class: 'card-marks' }, famIcon(d.fam), fuseIcon(id, opts.kit)),
     h('img', { class: 'card-icon', src: iconURL('card', id, 128), alt: '' }),
     h('div', { class: 'card-name' }, d.name, up ? h('span', { class: 'up' }, '+') : null),
     h('div', { class: 'card-tag' }, cardTag(id, up)),
     h('div', { class: 'card-text' }, cardText(id, up)),
-    opts.price !== undefined ? h('div', { class: 'card-price' }, `${Q}${opts.price}`) : null,
+    partner ? h('div', { class: 'card-fuse' }, `Fuses with your ${CARDS[partner].name}`) : null,
+    h('div', { class: 'card-foot' }, h('span', null, d.rarity === 'starter' ? 'basic' : d.rarity), opts.price !== undefined ? h('b', { class: 'card-price' }, `${Q}${opts.price}`) : null),
   );
 }
 
-export function appCard(id: string, opts: { onTap?: () => void; cls?: string; price?: number } = {}) {
+/** `level`: shown as the level this card would leave you with. */
+export function appCard(id: string, opts: { onTap?: () => void; cls?: string; price?: number; level?: number } = {}) {
   const d = APPS[id];
-  return h('div', { class: `card app r-${d.rarity} ${opts.cls ?? ''}`, onTap: opts.onTap },
+  const level = opts.level ?? 1;
+  return h('div', { class: `card app r-${d.rarity} ${opts.cls ?? ''}`, style: famStyle(d.fam), onTap: opts.onTap },
+    d.fam ? h('div', { class: 'card-marks' }, famIcon(d.fam)) : null,
     h('img', { class: 'card-icon', src: iconURL('app', id, 128, d.rarity), alt: '' }),
     h('div', { class: 'card-name' }, d.name),
-    h('div', { class: 'card-tag' }, 'App'),
-    h('div', { class: 'card-text' }, d.text),
-    opts.price !== undefined ? h('div', { class: 'card-price' }, `${Q}${opts.price}`) : null,
+    h('div', { class: 'card-tag' }, level > 1 ? `App · level ${level}` : 'App'),
+    h('div', { class: 'card-text' }, appText(id, level)),
+    h('div', { class: 'card-foot' }, h('span', null, 'Passive'), opts.price !== undefined ? h('b', { class: 'card-price' }, `${Q}${opts.price}`) : null),
   );
 }
 
-export function cardInfo(id: string, up = false) {
+/** Partners by name, so you know what to look for; the result stays a secret until you have made it once. */
+function fuseLines(id: string, known: string[]) {
   const d = CARDS[id];
-  return h('div', { class: 'info-block' },
+  if (d.from) return h('p', { class: 'fuses' }, `Fused from ${CARDS[d.from[0]].name} + ${CARDS[d.from[1]].name}.`);
+  const ps = partnersOf(id);
+  return ps.length ? h('p', { class: 'fuses' }, fuseIcon(id), ' Fuses with ', ps.map((x, i) => [i ? ', or ' : '', h('b', null, CARDS[x.with].name), known.includes(x.into) ? ` into ${CARDS[x.into].name}` : '']), '.') : null;
+}
+
+export function cardInfo(id: string, up = false, known: string[] = []) {
+  const d = CARDS[id];
+  return h('div', { class: 'info-block', style: famStyle(d.fam) },
     h('div', { class: 'info-head' },
       h('img', { src: iconURL('card', id, 96), alt: '' }),
       h('div', null, h('b', null, d.name, up ? ' +' : ''), h('small', null, `${cardTag(id, up)} · ${cardCost(id, up)} Energy`)),
     ),
     h('p', null, cardText(id, up)),
     d.type === 'tech' ? h('p', { class: 'muted' }, 'Tech runs on signal: unplayable at 0 Bars.') : null,
-    !up && CARDS[id].v[0] !== CARDS[id].v[1] ? h('p', { class: 'muted' }, `Upgraded: ${cardText(id, true)}`) : null,
+    !up && cardText(id, true) !== cardText(id) ? h('p', { class: 'muted' }, `Upgraded: ${cardText(id, true)}`) : null,
+    h('p', { class: 'fam-line' }, famIcon(d.fam), h('b', null, FAMILIES[d.fam].name), ` · second one in a turn: ${FAMILIES[d.fam].chain}.`),
+    fuseLines(id, known),
     h('p', { class: 'flavor' }, d.flavor),
   );
 }
 
-export function appInfo(id: string) {
+export function appInfo(id: string, level = 0) {
   const d = APPS[id];
-  return h('div', { class: 'info-block' },
+  return h('div', { class: 'info-block', style: famStyle(d.fam) },
     h('div', { class: 'info-head' },
       h('img', { src: iconURL('app', id, 96, d.rarity), alt: '' }),
-      h('div', null, h('b', null, d.name), h('small', { class: `r-${d.rarity}` }, `${d.rarity} app`)),
+      h('div', null, h('b', null, d.name), h('small', null, `${d.rarity} app · Passive${level ? ` · level ${level} of ${d.levels.length}` : ''}`)),
     ),
-    h('p', null, d.text),
+    d.levels.map((t, i) => h('p', { class: level && i !== level - 1 ? 'muted' : '' }, d.levels.length > 1 ? h('b', null, `${i + 1}  `) : null, t)),
+    d.fam ? h('p', { class: 'fam-line' }, famIcon(d.fam), `Helps ${FAMILIES[d.fam].name} cards.`) : null,
     h('p', { class: 'flavor' }, d.flavor),
   );
 }
@@ -100,8 +129,8 @@ export function mobInfo(id: string, known = true) {
   );
 }
 
-export function showApp(id: string) {
-  const m = modal(h('div', null, appInfo(id), btn('Close', () => m.close(), 'ghost wide')));
+export function showApp(id: string, level = 0) {
+  const m = modal(h('div', null, appInfo(id, level), btn('Close', () => m.close(), 'ghost wide')));
 }
 
 export function showCard(id: string, up = false) {
@@ -112,7 +141,7 @@ export function appStrip(run: RunState) {
   const el = h('div', { class: 'app-strip' });
   for (let i = 0; i < run.appSlots; i++) {
     const id = run.apps[i];
-    if (id) el.appendChild(h('img', { class: 'chip', src: iconURL('app', id, 64, APPS[id].rarity), alt: APPS[id].name, onTap: () => showApp(id) }));
+    if (id) el.appendChild(h('img', { class: 'chip', src: iconURL('app', id, 64, APPS[id].rarity), alt: APPS[id].name, onTap: () => showApp(id, appLevel(run, id)) }));
     else el.appendChild(h('span', { class: 'chip empty' }));
   }
   return el;
@@ -120,12 +149,13 @@ export function appStrip(run: RunState) {
 
 /** Kit viewer. With pick, tapping a card calls pick(uid). */
 export function kitModal(kit: CardInst[], opts: { title?: string; sub?: string; pick?: (uid: number) => void; filter?: (c: CardInst) => boolean } = {}) {
-  const sorted = [...kit].sort((a, b) => CARDS[a.id].type.localeCompare(CARDS[b.id].type) || CARDS[a.id].name.localeCompare(CARDS[b.id].name));
+  const sorted = [...kit].sort((a, b) => CARDS[a.id].fam.localeCompare(CARDS[b.id].fam) || CARDS[a.id].name.localeCompare(CARDS[b.id].name));
   const grid = h('div', { class: 'card-grid' });
   for (const c of sorted) {
     const ok = !opts.filter || opts.filter(c);
     grid.appendChild(cardCard(c.id, c.up, {
       cls: ok ? '' : 'disabled',
+      kit,
       onTap: () => {
         if (opts.pick) { if (ok) { m.close(); opts.pick(c.uid); } } else showCard(c.id, c.up);
       },
@@ -142,7 +172,7 @@ export function kitModal(kit: CardInst[], opts: { title?: string; sub?: string; 
 
 export function replaceAppModal(run: RunState, incoming: string, onPick: (idx: number) => void) {
   const list = h('div', { class: 'card-grid' });
-  run.apps.forEach((id, i) => list.appendChild(appCard(id, { onTap: () => { m.close(); onPick(i); } })));
+  run.apps.forEach((id, i) => list.appendChild(appCard(id, { level: appLevel(run, id), onTap: () => { m.close(); onPick(i); } })));
   const m = modal(h('div', { class: 'kit-modal' },
     h('h3', null, 'Storage full'),
     h('p', { class: 'muted' }, `Choose an app to delete for ${APPS[incoming].name}.`),
@@ -198,6 +228,8 @@ export function howToModal() {
       h('ol', null,
         h('li', null, h('b', null, 'Find the way down. '), 'Each cave is dark until you walk it. Tap a lit cell to move; every cell costs a Step. While nothing is awake you can tap farther: you keep walking, and the number on the cell is the Light it costs.'),
         h('li', null, h('b', null, 'Play your Kit. '), 'You draw 5 cards a turn and have 3 Energy. Gear works anywhere.'),
+        h('li', null, h('b', null, 'Match colours. '), 'The second card of a colour each turn sets off a bonus. Blue: +1 Bar. Orange: attacks +2. Yellow: draw a card. Green: poisoned creatures get 1 more.'),
+        h('li', null, h('b', null, 'Fuse cards. '), 'Cards with linked diamonds have a partner. The diamonds are filled when you hold it. Fuse the pair at the Bazaar or a Warm Spring.'),
         h('li', null, h('b', null, 'Follow the signal. '), 'Relays in the walls fill the cave with the Hum. Tech cards hit harder the more Bars you stand in, and do nothing at 0.'),
         h('li', null, h('b', null, 'Read the cave. '), 'Creatures show what they will do next. Red cells cost you HP if you end the turn there. Nothing is hidden.'),
         h('li', null, h('b', null, 'Mind the lamp. '), 'Light burns down every turn. When it is gone, the dark starts taking HP.'),
@@ -207,4 +239,37 @@ export function howToModal() {
       btn('Got it', () => m.close(), 'primary wide'),
     ),
   );
+}
+
+/** Pick a fusion, see exactly what it makes, and make it. `go` does the fusing and returns false if it could not. */
+export function fuseModal(app: App, note: string, go: (into: string) => boolean) {
+  const run = app.run!;
+  const m = modal(h('div', { class: 'kit-modal fuse-modal' },
+    h('h3', null, 'Fuse two cards'),
+    h('p', { class: 'muted' }, note),
+    h('div', { class: 'fuse-list' }, fusionsIn(run).map((f) => {
+      const [a, b] = CARDS[f.into].from!;
+      const isNew = !app.profile.fusions.includes(f.into) && !run.fused?.includes(f.into);
+      return h('div', { class: 'fuse-row', style: famStyle(CARDS[f.into].fam) },
+        h('div', { class: 'fuse-eq' },
+          h('span', null, h('img', { src: iconURL('card', a, 96), alt: '' }), h('small', null, CARDS[a].name)), h('b', null, '+'),
+          h('span', null, h('img', { src: iconURL('card', b, 96), alt: '' }), h('small', null, CARDS[b].name)),
+        ),
+        h('div', { class: 'fuse-out' },
+          h('b', null, CARDS[f.into].name, f.up ? h('span', { class: 'up' }, '+') : null, isNew ? h('small', { class: 'new' }, 'NEW') : null),
+          h('small', { class: 'muted' }, `${cardTag(f.into, f.up)} · ${cardCost(f.into, f.up)} Energy`),
+          h('p', null, cardText(f.into, f.up)),
+        ),
+        btn('Fuse', () => {
+          m.close();
+          if (!go(f.into)) return;
+          audio.sfx('score', 6);
+          audio.sfx('mult');
+          const done = modal(h('div', { class: 'fused-now', style: famStyle(CARDS[f.into].fam) },
+            h('small', null, isNew ? 'NEW FUSION' : 'FUSED'), cardCard(f.into, f.up), h('p', { class: 'flavor' }, CARDS[f.into].flavor), btn('Take it', () => done.close(), 'primary wide')));
+        }, 'primary fuse-go'),
+      );
+    })),
+    btn('Not now', () => m.close(), 'ghost wide'),
+  ), { cls: 'tall' });
 }

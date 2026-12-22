@@ -1,6 +1,6 @@
 import type { App, Screen } from '../app';
 import type { CaveOption } from '../../core/types';
-import { chooseOption, takeRewardCard, takeRewardApp, advance, shopBuy, shopReroll, shopRemove, shopUpgrade, shopMeal, MEAL_HEAL, leaveNode, springRest, SPRING_HEAL, springUpgrade, resolveEvent, eventChoiceAvailable, currentStep, continueEndless, runScore, CORE, stratumIndex } from '../../core/run';
+import { chooseOption, takeRewardCard, takeRewardApp, advance, shopBuy, shopReroll, shopRemove, shopUpgrade, shopMeal, MEAL_HEAL, leaveNode, springRest, SPRING_HEAL, springUpgrade, springFuse, shopFuse, fuseCost, fusionsIn, appLevel, canLevel, resolveEvent, eventChoiceAvailable, currentStep, continueEndless, runScore, CORE, stratumIndex } from '../../core/run';
 import { QUIRKS, STRATA } from '../../core/content/strata';
 import { CREATURES } from '../../core/content/creatures';
 import { EVENT_BY_ID } from '../../core/content/events';
@@ -9,7 +9,7 @@ import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
 import { EDITION, FREE_STRATA, hasFullGame, store } from '../../platform/store';
 import { h, btn, toast, sleep } from '../dom';
-import { runHeader, stratumBanner, cardCard, appCard, kitModal, replaceAppModal, Q } from '../common';
+import { runHeader, stratumBanner, cardCard, appCard, kitModal, fuseModal, replaceAppModal, Q } from '../common';
 
 const simple = (fn: (app: App, root: HTMLElement) => void) => (app: App): Screen => ({ mount: (root) => fn(app, root) });
 
@@ -111,7 +111,7 @@ export const RewardScreen = simple((app, root) => {
     if (rw.cards.length) {
       choices.appendChild(h('p', { class: 'prompt' }, 'Add a card to your Kit'));
       const row = h('div', { class: 'card-row' });
-      for (const id of rw.cards) row.appendChild(cardCard(id, false, { onTap: () => { takeRewardCard(run, id); audio.sfx('buy'); done(); } }));
+      for (const id of rw.cards) row.appendChild(cardCard(id, false, { kit: run.kit, offer: true, onTap: () => { takeRewardCard(run, id); audio.sfx('buy'); done(); } }));
       choices.appendChild(row);
       choices.appendChild(btn(`Skip (+${Q}5)`, () => { takeRewardCard(run, null); done(); }, 'ghost'));
     } else {
@@ -119,8 +119,9 @@ export const RewardScreen = simple((app, root) => {
       const row = h('div', { class: 'card-row' });
       for (const id of rw.apps) {
         row.appendChild(appCard(id, {
+          level: appLevel(run, id) + 1,
           onTap: () => {
-            if (run.apps.length >= run.appSlots) {
+            if (run.apps.length >= run.appSlots && !run.apps.includes(id)) {
               replaceAppModal(run, id, (idx) => { takeRewardApp(run, id, idx); audio.sfx('buy'); done(); });
             } else {
               takeRewardApp(run, id);
@@ -147,14 +148,15 @@ export const ShopScreen = simple((app, root) => {
     s.items.forEach((it, i) => {
       const can = !it.sold && run.quartz >= it.price;
       const cls = it.sold ? 'sold' : can ? '' : 'poor';
-      const el = it.kind === 'card' ? cardCard(it.id, false, { price: it.price, cls }) : appCard(it.id, { price: it.price, cls });
+      const el = it.kind === 'card' ? cardCard(it.id, false, { price: it.price, cls, kit: run.kit, offer: !it.sold }) : appCard(it.id, { price: it.price, cls, level: appLevel(run, it.id) + (it.sold ? 0 : 1) });
       el.addEventListener('pointerup', () => {
         if (it.sold) return;
         if (run.quartz < it.price) { audio.sfx('invalid'); toast('Not enough Quartz', 'bad'); return; }
         const buy = (idx?: number) => {
           if (shopBuy(run, i, idx)) { audio.sfx('buy'); haptic.light(); app.saveRun(); render(); }
         };
-        if (it.kind === 'app' && run.apps.length >= run.appSlots) replaceAppModal(run, it.id, buy);
+        if (it.kind === 'app' && run.apps.includes(it.id) && !canLevel(run, it.id)) { toast('Already at its highest level', 'bad'); return; }
+        if (it.kind === 'app' && run.apps.length >= run.appSlots && !run.apps.includes(it.id)) replaceAppModal(run, it.id, buy);
         else buy();
       });
       items.appendChild(el);
@@ -163,6 +165,9 @@ export const ShopScreen = simple((app, root) => {
     page.append(
       runHeader(app),
       h('div', { class: 'shop-head' }, h('h2', null, 'The Bazaar'), h('p', { class: 'muted' }, '“Everything here fell from somewhere. Most of it from you lot.” Gizmo, proprietor')),
+      btn(h('span', null, 'Fuse two cards', h('small', null, s.fused ? 'done for today' : !fusionsIn(run).length ? 'no matching pair yet' : `${Q}${fuseCost(run)}`)), () => {
+          fuseModal(app, `Two cards become one, for ${Q}${fuseCost(run)}. One fusion per visit.`, (into) => { const ok = shopFuse(run, into); if (ok) { app.saveRunNow(); render(); } return ok; });
+        }, `fuse wide ${!s.fused && fusionsIn(run).length ? 'ready' : ''}`, !!s.fused || !fusionsIn(run).length || run.quartz < fuseCost(run)),
       items,
       h('div', { class: 'services' },
         btn(h('span', null, 'Hot meal', h('small', null, s.ate ? 'eaten' : full ? 'not hungry' : `+${MEAL_HEAL} HP · ${Q}${s.mealCost}`)), () => {
@@ -234,6 +239,9 @@ export const SpringScreen = simple((app, root) => {
           btn(h('span', null, 'Sharpen', h('small', null, 'Upgrade a card for free')), () => {
             kitModal(run.kit, { title: 'Upgrade which card?', filter: (c) => !c.up, pick: (uid) => { springUpgrade(run, uid); audio.sfx('clear'); app.saveRunNow(); render(); } });
           }, 'choice wide', run.kit.every((c) => c.up)),
+          btn(h('span', null, 'Fuse', h('small', null, fusionsIn(run).length ? 'Melt two matching cards into one, for free' : 'You have no matching pair')), () => {
+            fuseModal(app, 'Two cards become one.', (into) => { const ok = springFuse(run, into); if (ok) { app.saveRunNow(); render(); } return ok; });
+          }, 'choice wide', !fusionsIn(run).length),
           btn('Move on', () => { leaveNode(run); app.saveRunNow(); app.goRun(); }, 'ghost wide'),
         ),
     );

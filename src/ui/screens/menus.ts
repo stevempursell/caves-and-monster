@@ -2,7 +2,7 @@ import type { App, Screen } from '../app';
 import { EXPLORERS } from '../../core/content/explorers';
 import { ALL_LORE } from '../../core/content/lore';
 import { STRATA } from '../../core/content/strata';
-import { CARDS, CARD_LIST } from '../../core/content/cards';
+import { CARDS, CARD_LIST, FAMILIES, FUSIONS } from '../../core/content/cards';
 import { APP_LIST } from '../../core/content/apps';
 import { CREATURE_LIST } from '../../core/content/creatures';
 import { CORE, PATCHES } from '../../core/run';
@@ -15,6 +15,7 @@ import { h, btn, confirmModal, modal, sleep, bindTap } from '../dom';
 import { cardInfo, appInfo, mobInfo, howToModal, TITLE } from '../common';
 import { iconURL } from '../../render/icons';
 
+const FAM_ORDER = Object.keys(FAMILIES);
 const VERSION = '1.0.0';
 
 /** Animated title backdrop: looking down a lit shaft through the strata, dust rising past the lamp. */
@@ -334,9 +335,17 @@ export class ArchiveScreen implements Screen {
         body.appendChild(h('p', { class: 'muted' }, `Defeat or photograph a creature to file it. ${p.guide.length}/${CREATURE_LIST.length} documented.`));
         for (const d of CREATURE_LIST) body.appendChild(p.guide.includes(d.id) ? mobInfo(d.id, true) : h('div', { class: 'info-block locked' }, h('b', null, d.boss ? '??? (a warden)' : '??? (undocumented)')));
       } else if (this.tab === 'cards') {
-        for (const d of CARD_LIST) {
+        body.appendChild(h('p', { class: 'muted' }, `Cards of one colour work together, and some pairs fuse. ${p.fusions.length}/${FUSIONS.length} fusions discovered.`));
+        const order = [...CARD_LIST].sort((a, b) => FAM_ORDER.indexOf(a.fam) - FAM_ORDER.indexOf(b.fam) || Number(!!a.from) - Number(!!b.from));
+        let fam = '';
+        for (const d of order) {
+          if (d.fam !== fam) { fam = d.fam; body.appendChild(h('h4', { style: `color:${FAMILIES[d.fam].color}` }, FAMILIES[d.fam].name)); }
+          if (d.from && !p.fusions.includes(d.id)) {
+            body.appendChild(h('div', { class: 'info-block locked' }, h('b', null, `${CARDS[d.from[0]].name} + ??? = ???`)));
+            continue;
+          }
           const locked = d.locked && !p.cards.includes(d.id);
-          body.appendChild(locked ? h('div', { class: 'info-block locked' }, h('b', null, '??? (locked card)')) : cardInfo(d.id));
+          body.appendChild(locked ? h('div', { class: 'info-block locked' }, h('b', null, '??? (locked card)')) : cardInfo(d.id, false, p.fusions));
         }
       } else if (this.tab === 'apps') {
         for (const d of APP_LIST) {
