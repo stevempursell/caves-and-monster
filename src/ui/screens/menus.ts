@@ -84,7 +84,7 @@ export class TitleScreen implements Screen {
     const daily = todayKey();
     root.append(this.bd.el, h('div', { class: 'page title' },
       h('div', { class: 'logo' },
-        h('h1', null, TITLE.slice(0, 2), h('span', null, TITLE.slice(2))),
+        h('h1', null, h('i', null, TITLE.slice(0, 3)), h('span', null, TITLE.slice(3))),
         h('p', null, 'Something down there is expecting you'),
       ),
       h('div', { class: 'menu' },
@@ -129,6 +129,7 @@ export class IntroScreen implements Screen {
       ['me', 'Who is this?'],
       ['them', 'burrow cooperative, lost and found. everything that falls down here comes to us. you are the first thing that answered'],
       ['them', 'the way up has been shut for ten thousand years. the only way out is down. past the wardens, to the Root'],
+      ['them', 'we call anyone who falls in a dimwit. it is because of the lamp. mostly the lamp'],
       ['me', 'How is there Wi-Fi down here?'],
       ['them', 'how is there Wi-Fi up THERE. we got it from you'],
     ];

@@ -49,7 +49,8 @@ function cave(c, S, seed) {
 }
 
 // Looking straight down the borehole: one ring of rock per stratum, and something lit at the bottom.
-function shaft(c, S, cx, cy, scale, seed) {
+// `bottom`: 'crystal' (icon, launch screen) or 'abyss' (nothing but dark, for the marketing art).
+function shaft(c, S, cx, cy, scale, seed, bottom = 'crystal') {
   const R = rng(seed);
   const rings = [
     ['#3a2a1c', '#ff8a3d'], // the Burrows
@@ -81,6 +82,13 @@ function shaft(c, S, cx, cy, scale, seed) {
     c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y + S * 0.012 * scale) : c.moveTo(x, y + S * 0.012 * scale))); c.closePath();
     c.lineWidth = S * 0.012 * scale; c.strokeStyle = rings[k][1]; c.globalAlpha = 0.55 + k * 0.08; c.stroke();
     c.restore();
+  }
+  if (bottom === 'abyss') {
+    const r = S * 0.158 * scale;
+    const g = c.createRadialGradient(cx, cy, r * 0.45, cx, cy, r * 1.9);
+    g.addColorStop(0, 'rgba(3,2,7,1)'); g.addColorStop(0.45, 'rgba(3,2,7,0.8)'); g.addColorStop(1, 'rgba(3,2,7,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r * 1.9, 0, Math.PI * 2); c.fill();
+    return;
   }
   // the bottom: warm light, and one cyan crystal that should not be there
   const br = S * 0.11 * scale;

@@ -7,7 +7,7 @@ Done in this repository, on Linux:
 - TypeScript type-check, unit tests, production web build
 - End-to-end test of the built app in Chromium emulating iPhone 15 Pro and iPhone SE (3rd gen) viewports
 - Capacitor 8 iOS project generated and synced (`ios/`), with icon, launch image, portrait lock,
-  deployment target iOS 16.4, iPhone-only, bundle id `com.mohole.game`
+  deployment target iOS 16.4, iPhone-only, bundle id `com.dimwit.game`
 
 **Not done, because no Mac was available:**
 
@@ -32,7 +32,7 @@ npx cap open ios        # opens ios/App/App.xcodeproj
 In Xcode:
 
 1. Target **App → Signing & Capabilities**: choose your team. Change the bundle identifier
-   (`com.mohole.game` is a placeholder; also change `appId` in `capacitor.config.ts`).
+   (`com.dimwit.game` is a placeholder; also change `appId` in `capacitor.config.ts`).
 2. Run on a simulator, then on a real iPhone.
 3. Product → Archive → Distribute → App Store Connect.
 
@@ -54,8 +54,8 @@ The project uses Swift Package Manager for Capacitor plugins (no CocoaPods).
 
 ## App Store submission checklist
 
-- [ ] **Name.** "Mohole" is a working title. One web search found no game of that name; do a proper
-      App Store and trademark search before committing.
+- [ ] **Name.** Web searches found no game called exactly "Dimwit" (similar: Dimwood, Dimwits, Me and My
+      Dimwit Mates). Reserve the name in App Store Connect and get a trademark check before spending on it.
 - [ ] Apple Developer Program membership; App Store Connect record; final bundle id
 - [ ] Screenshots at the sizes App Store Connect currently requires (`node e2e/run.mjs --shots`
       produces gameplay captures at iPhone 15 Pro and SE logical sizes as a starting point; they are
