@@ -37,6 +37,8 @@ page.on('pageerror', (e) => console.log('pageerror', e.message));
 const counts = {};
 const shot = async (label, cap = 4) => {
   if (VIDEO) return;
+  // notes that float over the board for a few seconds would hide it
+  if (await page.locator('#toast.show, .lore-pop').count()) return;
   counts[label] = (counts[label] ?? 0) + 1;
   if (counts[label] > cap) return;
   await page.screenshot({ path: `${out}/s${SEED}-${label}-${counts[label]}.png` });
@@ -53,7 +55,7 @@ await page.goto(`http://localhost:${PORT}/?e2e=1`);
 await page.waitForFunction(() => window.__app && window.__bot && window.__app.screen);
 await page.evaluate((fast) => {
   const p = window.__app.profile;
-  p.introSeen = true; p.tutorialDone = true; p.settings.fast = fast;
+  p.introSeen = true; p.tutorialDone = true; p.tips = ['chain', 'fuse', 'ring']; p.settings.fast = fast;
   window.__app.saveProfile();
 }, !VIDEO);
 await page.reload();
@@ -104,6 +106,18 @@ async function overlays() {
   }
 }
 
+/** Fuse through the open Fuse sheet, with a still of the choice and of the result. */
+async function fuse() {
+  await page.waitForTimeout(400);
+  await shot('fuse', 4);
+  await page.locator('.modal-back.in .fuse-go').first().click();
+  await page.waitForTimeout(1200);
+  await shot('fused', 4);
+  await pause(1200);
+  await page.locator('.modal-back.in .fused-now .btn').click();
+  await page.waitForTimeout(300);
+}
+
 async function playCave() {
   let lastTurn = -1;
   for (let guard = 0; guard < 700 && !timeUp(); guard++) {
@@ -139,7 +153,7 @@ async function playCave() {
       await pause(450);
       await card.click();
       if (a.target >= 0) {
-        if (st.near >= 1 && st.hp > st.maxHp * 0.4) await shot(st.bossUp ? 'aim-warden' : 'aim', 8);
+        if (st.near >= (st.bossUp ? 1 : 2) && st.depth >= 2 && st.hp > st.maxHp * 0.4) await shot(st.bossUp ? 'aim-warden' : 'aim', 8);
         await pause(500);
         await tapCell(a.target);
       } else { await pause(250); await card.click(); }
@@ -175,11 +189,13 @@ for (let guard = 0; guard < 300 && !timeUp(); guard++) {
   } else if (p === 'reward') {
     await page.waitForSelector('.choices .card, .choices .btn.primary', { timeout: 8000 });
     await page.waitForTimeout(500);
-    await shot('reward', 4);
+    await shot((await page.locator('.choices .card.app').count()) ? 'reward-app' : 'reward', 4);
     await pause(1500);
     const card = page.locator('.choices .card');
     if (await card.count()) {
-      await card.first().click();
+      // take a card that fuses with one already held, if there is one
+      const pair = page.locator('.choices .card:has(.fuse-mark.held)');
+      await ((await pair.count()) ? pair : card).first().click();
       await page.waitForTimeout(250);
       const replace = page.locator('.modal-back.in .card');
       if (await replace.count()) await replace.first().click();
@@ -189,6 +205,8 @@ for (let guard = 0; guard < 300 && !timeUp(); guard++) {
   } else if (p === 'shop') {
     await page.waitForTimeout(500);
     await shot('shop', 2);
+    const melt = page.locator('.shop > .btn.fuse:not([disabled])');
+    if (await melt.count()) { await melt.click(); await fuse(); }
     const buy = page.locator('.shop-grid .card:not(.sold):not(.poor)');
     if (await buy.count()) {
       await buy.first().click();
@@ -210,7 +228,9 @@ for (let guard = 0; guard < 300 && !timeUp(); guard++) {
     await page.waitForTimeout(500);
     await shot('spring', 1);
     const choice = page.locator('.event-actions .btn.choice:not([disabled])');
-    if (await choice.count()) {
+    const melt = choice.filter({ hasText: 'Fuse' });
+    if (await melt.count()) { await melt.click(); await fuse(); }
+    else if (await choice.count()) {
       await choice.first().click();
       await page.waitForTimeout(250);
       const pick = page.locator('.modal-back.in .card:not(.disabled)');

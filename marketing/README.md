@@ -7,8 +7,8 @@ Files:
 
 | Path | What |
 |---|---|
-| `images/store-1.jpg` … `store-6.jpg` | Captioned App Store screenshots, 1320×2868 (6.9" iPhone) |
-| `images/raw-1.jpg` … `raw-7.jpg` | The screenshots used in them, without captions, 1320×2868 |
+| `images/store-1.jpg` … `store-7.jpg` | Captioned App Store screenshots, 1320×2868 (6.9" iPhone) |
+| `images/raw-1.jpg` … `raw-9.jpg` | The screenshots used in them, without captions, 1320×2868 |
 | `images/itch-cover.png` | itch.io cover, 1260×1000 (itch's 630×500 ratio at 2x) |
 | `images/social-card.png` | Link preview / social card, 1200×630 |
 | `images/key-art-1920x1080.png` | Wide key art for banners, video end cards, press |
@@ -204,16 +204,17 @@ with mouse or touch. Progress is saved in your browser.
 
 ## 5. Screenshot captions
 
-These are the captions on `store-1.jpg` … `store-6.jpg`, in store order.
+These are the captions on `store-1.jpg` … `store-7.jpg`, in store order.
 
 | # | Caption | Shows |
 |---|---|---|
-| 1 | The only way out is down | A fight in an early cave |
+| 1 | The only way out is down | A fight in the Magma Ministry |
 | 2 | See every hit before it lands | A selected card with its targets and the turn forecast |
-| 3 | Fight where the signal is | Lit relays, Bars, a Tech card |
-| 4 | Build a kit from 48 cards and 27 apps | The Bazaar |
-| 5 | Five wardens are waiting | A warden cave |
-| 6 | Meet the neighbours | An encounter (the Toll Mole) and the Warm Spring |
+| 3 | Fuse two cards into one | The Fuse sheet at the Bazaar |
+| 4 | Build a deck from 48 cards and 27 apps | The Bazaar, and choosing an app after a cave |
+| 5 | Fight where the signal is | Lit relays, Bars, Tech and fused cards |
+| 6 | Five wardens are waiting | A warden cave |
+| 7 | Meet the neighbours | Two encounters: the Toll Mole, and Pip |
 
 ---
 
