@@ -13,16 +13,16 @@ Files:
 | `images/social-card.png` | Link preview / social card, 1200×630 |
 | `images/key-art-1920x1080.png` | Wide key art for banners, video end cards, press |
 | `images/key-art-clean-1920x1080.png` | The same scene, centred, no words |
-| `images/gameplay.mp4` | 31 s of play across two caves, 880×1912, no sound. Not cut to App Preview spec |
-| `images/gameplay.gif` | 13 s fight from the same clip, 360 px wide, for posts and the itch page |
+| `images/gameplay.mp4` | 24 s, 880×1912, no sound: a fight, a card that pairs up, fusing Battering Run, using it, a warden. Not cut to App Preview spec |
+| `images/gameplay.gif` | 10 s from the same descent, 360 px wide: the fusion and its first use. For posts and the itch page |
 | `../docs/icon-1024.png` | App icon |
 
 Regenerate: `npm run build`, then `node tools/marketing/capture.mjs --seed=N` (stills into `marketing/raw/`,
-not committed) or `--seed=N --video=60` (a clip), pick stills into `images/raw-N.jpg`, then
-`node tools/marketing/render.mjs`.
+not committed), pick stills into `images/raw-N.jpg`, then `node tools/marketing/render.mjs`. For the clip and
+GIF, the commands are at the top of `tools/marketing/cut.sh`.
 
 All screenshots and the clip are unedited play of the web build in Chromium at iPhone 6.9" size, with the
-game's own test bot making the moves. None are from an iOS device. Check the screenshot sizes App Store
+game's own test bot making the moves. The clip has cuts but plays at true speed. None are from an iOS device. Check the screenshot sizes App Store
 Connect asks for at submission time; they change.
 
 ---
