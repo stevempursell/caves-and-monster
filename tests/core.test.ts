@@ -5,7 +5,7 @@ import { generateCave } from '../src/core/gen';
 import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
 import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
 import { UNLOCK_HINT, defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
-import { newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
+import { newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, leaveNode, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
 import { CARDS, CARD_LIST, FUSIONS, cardText, partnerHeld } from '../src/core/content/cards';
 import { APP_DRAW } from '../src/render/icons';
 import { APP_LIST, appText } from '../src/core/content/apps';
@@ -284,6 +284,38 @@ describe('run flow', () => {
     expect(run.kit.length).toBe(k + 1);
     expect(shopBuy(run, 0)).toBe(false);
   });
+  it('the Daily has the same caves for everyone, however they play and whatever they have unlocked', () => {
+    const descend = (daily: string, idle: number, unlocked: boolean) => {
+      const profile = defaultProfile();
+      profile.tutorialDone = true;
+      if (unlocked) { profile.cards = CARD_LIST.map((c) => c.id); profile.apps = APP_LIST.map((a) => a.id); }
+      const run = newRun(profile, { explorer: 'surveyor', daily, patch: 1 });
+      const route: string[] = [], caves: string[] = [];
+      for (let g = 0; g < 80 && run.phase !== 'victory'; g++) {
+        if (run.phase === 'route') {
+          route.push(JSON.stringify(run.options));
+          run.hp = run.maxHp = 5000;
+          chooseOption(run, 0);
+          if (!run.cave) continue;
+          caves.push(JSON.stringify([run.cave.cells, run.cave.mobs, run.cave.relays]));
+          for (let t = 0; t < idle && run.cave.phase === 'play'; t++) runEndTurn(run);
+          run.cave.phase = 'won';
+          finishCave(run);
+        } else if (run.phase === 'reward') {
+          takeRewardCard(run, idle ? run.reward!.cards[0] ?? null : null);
+          takeRewardApp(run, null);
+          advance(run);
+        } else leaveNode(run);
+      }
+      expect(run.phase).toBe('victory');
+      expect(caves.length).toBe(13);
+      return { route, caves };
+    };
+    const a = descend('2026-12-23', 0, false);
+    expect(descend('2026-12-23', 3, true)).toEqual(a);
+    expect(descend('2026-12-24', 0, false).route).not.toEqual(a.route);
+  });
+
   it('reports a finished run once and unlocks things', () => {
     const profile = defaultProfile();
     const run = newRun(profile, { explorer: 'surveyor', seed: 3 });

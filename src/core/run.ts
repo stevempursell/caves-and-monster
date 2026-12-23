@@ -130,8 +130,11 @@ function makeCave(run: RunState, r: Rng, boss?: string): CaveOption {
 }
 
 export function enterStep(run: RunState) {
-  const r = rngOf(run);
   const kind = currentStep(run);
+  // The Daily's way down depends only on the date and the depth, so everyone gets the same caves however they
+  // play. Card draws, rewards and stock still come from the run's own stream and the player's unlocks.
+  const fixed = !!run.daily && kind !== 'bazaar';
+  const r = fixed ? new Rng(hashString(`daily:${run.daily}:${run.stratum}:${run.step}`)) : rngOf(run);
   run.reward = undefined;
   run.event = undefined;
   run.shop = undefined;
@@ -156,7 +159,7 @@ export function enterStep(run: RunState) {
     run.options = [makeCave(run, r, bossOf(run))];
     run.phase = 'route';
   }
-  commit(run, r);
+  if (!fixed) commit(run, r);
 }
 
 export function chooseOption(run: RunState, i: number) {
