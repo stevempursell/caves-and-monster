@@ -12,7 +12,7 @@ export interface CaveEvent {
   t:
     | 'move' | 'reveal' | 'wake' | 'pickup' | 'relay' | 'hit' | 'kill' | 'hurt' | 'block' | 'heal' | 'draw'
     | 'stun' | 'push' | 'poison' | 'docile' | 'deploy' | 'expire' | 'mobmove' | 'mobattack' | 'spawn' | 'dig'
-    | 'beam' | 'aim' | 'photo' | 'backup' | 'light' | 'gain' | 'drain' | 'won' | 'dead' | 'lore' | 'text';
+    | 'beam' | 'aim' | 'photo' | 'backup' | 'light' | 'gain' | 'drain' | 'won' | 'dead' | 'lore' | 'text' | 'dark' | 'cleared';
   cell?: number;
   to?: number;
   n?: number;
@@ -53,7 +53,39 @@ export function free(cave: CaveState, cell: number): boolean {
 
 export function exitOpen(cave: CaveState): boolean {
   if (cave.exit < 0) return false;
-  return cave.quirk !== 'gate' || cave.relays.every((r) => r.on);
+  return cave.quirk !== 'gate' || !!cave.unsealed || cave.relays.every((r) => r.on);
+}
+/** Somewhere you could leave from: the way down once it is open, or the hole the last creature left. */
+export function wayDown(cave: CaveState, cell = cave.pos): boolean {
+  return cell === cave.hole || (cell === cave.exit && exitOpen(cave));
+}
+
+/** How many squares in from the edge of the map a cell is. */
+const ringOf = (cave: CaveState, cell: number) => {
+  const x = cell % cave.w, y = Math.floor(cell / cave.w);
+  return Math.min(x, y, cave.w - 1 - x, cave.h - 1 - y);
+};
+/** Turns the dark takes to swallow the whole map. */
+export const darkRings = (cave: CaveState) => Math.ceil(Math.min(cave.w, cave.h) / 2);
+
+/** Swallowed by the dark, which closes in by one ring for every turn the lamp has been out. */
+export function inDark(cave: CaveState, cell: number, turns = cave.darkTurns): boolean {
+  if (turns <= 0 || ringOf(cave, cell) >= turns) return false;
+  // daylight of a sort comes up through the hole
+  return cave.hole === undefined || manhattan(cave, cell, cave.hole) > 1;
+}
+/** HP a dark square costs to walk into. */
+const darkStep = (cave: CaveState, ctx: Ctx, cell: number) => (inDark(cave, cell) && !ctx.apps.has('darkmode') ? 1 : 0);
+/** HP a dark square costs to end a turn in: 1, then more each turn once there is no light left anywhere. */
+export function darkBite(cave: CaveState, ctx: Ctx, cell = cave.pos): number {
+  if (!inDark(cave, cell)) return 0;
+  return lvl(ctx, 'darkmode') >= 2 ? 1 : Math.max(1, cave.darkTurns - darkRings(cave) + 1);
+}
+/** More lamp oil. If the dark is already closing in, it is also pushed back a ring. */
+function addLight(cave: CaveState, n: number, ev: CaveEvent[]) {
+  cave.light += n;
+  if (cave.darkTurns > 0) cave.darkTurns--;
+  ev.push({ t: 'light', n });
 }
 
 export function lineOfSight(cave: CaveState, a: number, b: number): boolean {
@@ -93,38 +125,55 @@ function enterCost(cave: CaveState, ctx: Ctx, cell: number): number {
 }
 
 export interface Reach {
+  /** Steps to get there */
   cost: Map<number, number>;
-  prev: Map<number, number>;
+  /** the cells walked, in order */
+  path: Map<number, number[]>;
+  /** HP the dark takes on the way */
+  hurt: Map<number, number>;
 }
 
-/** Cells you can walk to with the Steps you have left. */
+/** Cells you can walk to with the Steps you have left, by the way that costs the least HP, then the fewest Steps. */
 export function reachable(cave: CaveState, ctx: Ctx, budget = cave.steps): Reach {
-  const cost = new Map<number, number>([[cave.pos, 0]]);
-  const prev = new Map<number, number>();
-  const open = [cave.pos];
-  while (open.length) {
-    open.sort((a, b) => cost.get(a)! - cost.get(b)!);
-    const u = open.shift()!;
-    for (const v of neighbors4(cave, u)) {
-      if (!free(cave, v) || !cave.cells[v].seen) continue;
-      const c = cost.get(u)! + enterCost(cave, ctx, v);
-      if (c > budget || (cost.has(v) && cost.get(v)! <= c)) continue;
-      cost.set(v, c);
-      prev.set(v, u);
-      open.push(v);
+  interface Way { cell: number; steps: number; hurt: number; from?: Way }
+  const best = new Map<number, Way>();
+  // the ways that take exactly `k` Steps, for every k; a longer way is kept only if it hurts less
+  const at: Map<number, Way>[] = Array.from({ length: budget + 1 }, () => new Map());
+  at[0].set(cave.pos, { cell: cave.pos, steps: 0, hurt: 0 });
+  for (let k = 0; k <= budget; k++) {
+    for (const w of at[k].values()) {
+      const b = best.get(w.cell);
+      if (b && b.hurt <= w.hurt) continue;
+      best.set(w.cell, w);
+      for (const v of neighbors4(cave, w.cell)) {
+        if (!free(cave, v) || !cave.cells[v].seen) continue;
+        const steps = k + enterCost(cave, ctx, v);
+        if (steps > budget) continue;
+        const n: Way = { cell: v, steps, hurt: w.hurt + darkStep(cave, ctx, v), from: w };
+        const o = at[steps].get(v);
+        if (!o || n.hurt < o.hurt) at[steps].set(v, n);
+      }
     }
   }
-  return { cost, prev };
+  const out: Reach = { cost: new Map(), path: new Map(), hurt: new Map() };
+  for (const [cell, w] of best) {
+    const path: number[] = [];
+    for (let x: Way = w; x.from; x = x.from) path.unshift(x.cell);
+    out.cost.set(cell, w.steps);
+    out.path.set(cell, path);
+    out.hurt.set(cell, w.hurt);
+  }
+  return out;
 }
 
-export type TapAction = { kind: 'move'; cost: number } | { kind: 'relay'; cost: number } | { kind: 'geode'; cost: number };
+export type TapAction = { kind: 'move'; cost: number; hurt: number } | { kind: 'relay'; cost: number } | { kind: 'geode'; cost: number };
 
 /** What tapping each cell would do right now (no card selected). */
 export function tapActions(cave: CaveState, ctx: Ctx): Map<number, TapAction> {
   const out = new Map<number, TapAction>();
   if (cave.phase !== 'play') return out;
   const r = reachable(cave, ctx);
-  for (const [cell, cost] of r.cost) if (cell !== cave.pos) out.set(cell, { kind: 'move', cost });
+  for (const [cell, cost] of r.cost) if (cell !== cave.pos) out.set(cell, { kind: 'move', cost, hurt: r.hurt.get(cell)! });
   for (const v of neighbors4(cave, cave.pos)) {
     const rl = relayAt(cave, v);
     if (rl && !rl.on && cave.steps >= 1) out.set(v, { kind: 'relay', cost: 1 });
@@ -213,6 +262,10 @@ function killMob(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
   if (def.boss) {
     cave.phase = 'won';
     ev.push({ t: 'won' });
+  } else if (!cave.boss && !cave.mobs.length && cave.phase === 'play') {
+    // the floor gives way under the last of them
+    cave.hole = m.cell;
+    ev.push({ t: 'cleared', cell: m.cell });
   }
 }
 
@@ -325,6 +378,8 @@ function heal(cave: CaveState, n: number, ev: CaveEvent[]) {
 export function switchRelay(cave: CaveState, ctx: Ctx, rng: Rng, r: Relay, ev: CaveEvent[]) {
   if (r.on) return;
   r.on = true;
+  // once open, a sealed shaft stays open, whatever the dark does to the relays
+  if (cave.relays.every((x) => x.on)) cave.unsealed = true;
   ev.push({ t: 'relay', cell: r.cell, on: true });
   illuminate(cave, r.cell, 2, ev);
   if (ctx.apps.has('admin')) {
@@ -355,6 +410,8 @@ function digOut(cave: CaveState, cell: number, ev: CaveEvent[]) {
 }
 
 function arrive(cave: CaveState, ctx: Ctx, rng: Rng, ev: CaveEvent[]): boolean {
+  hurt(cave, ctx, darkStep(cave, ctx, cave.pos), ev, { pierce: true, cause: 'the dark' });
+  if (cave.phase !== 'play') return true;
   const c = cave.cells[cave.pos];
   if (c.poi === 'cache') {
     const q = 5 + rng.int(0, 3) + cave.stratum;
@@ -380,7 +437,7 @@ function arrive(cave: CaveState, ctx: Ctx, rng: Rng, ev: CaveEvent[]): boolean {
       ev.push({ t: 'pickup', id: 'local', cell: cave.pos, text: 'A local presses a hot dumpling into your hands.' });
       heal(cave, 4, ev);
     } else if (roll === 1) {
-      cave.light += 3;
+      addLight(cave, 3, ev);
       ev.push({ t: 'pickup', id: 'local', cell: cave.pos, text: 'A local tops up your lamp. “You people and your eyes.” +3 Light' });
     } else if (roll === 2) {
       ev.push({ t: 'pickup', id: 'local', cell: cave.pos, text: 'A local draws you a map in the dust and charges nothing.' });
@@ -416,9 +473,7 @@ export function tapCell(cave: CaveState, ctx: Ctx, rng: Rng, cell: number): ActR
     digOut(cave, cell, ev);
     lookAround(cave, cave.pos, visionRadius(cave, ctx), ev);
   } else {
-    const r = reachable(cave, ctx);
-    const path: number[] = [];
-    for (let c = cell; c !== cave.pos; c = r.prev.get(c)!) path.unshift(c);
+    const path = reachable(cave, ctx).path.get(cell)!;
     const walked: number[] = [];
     for (const c of path) {
       cave.steps -= enterCost(cave, ctx, c);
@@ -573,8 +628,7 @@ function applyCard(cave: CaveState, ctx: Ctx, rng: Rng, card: CardInst, target: 
     case 'firstaid': heal(cave, v, ev); break;
     case 'ration': heal(cave, v, ev); cave.steps += 1; break;
     case 'lantern':
-      cave.light += v;
-      ev.push({ t: 'light', n: v });
+      addLight(cave, v, ev);
       illuminate(cave, cave.pos, 3, ev);
       break;
     case 'snapshot':
@@ -715,8 +769,8 @@ function applyCard(cave: CaveState, ctx: Ctx, rng: Rng, card: CardInst, target: 
     case 'glowstick': illuminate(cave, target, 1, ev); drawCards(cave, rng, v, ev); break;
     case 'highbeam': case 'burningglass': if (m) hitMob(cave, ctx, m, m.stun > 0 ? v * 2 : v, ev, true, sig); break;
     case 'mirror': cave.block += v; cave.thorns = (cave.thorns ?? 0) + v; ev.push({ t: 'gain', text: `+${v} Block` }); break;
-    case 'stove': cave.light += v; ev.push({ t: 'light', n: v }); heal(cave, v, ev); break;
-    case 'hearth': cave.light += v; ev.push({ t: 'light', n: v }); heal(cave, v, ev); illuminate(cave, cave.pos, 3, ev); break;
+    case 'stove': addLight(cave, v, ev); heal(cave, v, ev); break;
+    case 'hearth': addLight(cave, v, ev); heal(cave, v, ev); illuminate(cave, cave.pos, 3, ev); break;
     case 'oil': cave.light -= 1; ev.push({ t: 'light', n: -1 }); if (m) hitMob(cave, ctx, m, v, ev, true, sig); break;
     case 'blindguard':
       cave.block += v;
@@ -1018,12 +1072,21 @@ function closeTurn(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
   for (const d of cave.deploys) if (d.kind !== 'snare') d.life--;
   for (const d of cave.deploys) if (d.life <= 0) ev.push({ t: 'expire', id: d.kind, cell: d.cell });
   cave.deploys = cave.deploys.filter((d) => d.life > 0);
+  // where you stood through the turn is what counts; what goes dark now can still be walked out of
+  const bite = darkBite(cave, ctx);
   if (cave.light > 0) cave.light--;
   if (cave.light <= 0) {
     cave.darkTurns++;
-    // Dark Mode flattens the clock but never removes it: a run that cannot end is not a build, it is a bug
-    hurt(cave, ctx, Math.min(cave.darkTurns, at(ctx, 'darkmode', [2, 1]) || Infinity), ev, { pierce: true, cause: 'the dark' });
+    const gone: number[] = [];
+    for (let i = 0; i < cave.cells.length; i++) if (inDark(cave, i) && !inDark(cave, i, cave.darkTurns - 1)) gone.push(i);
+    if (gone.length) ev.push({ t: 'dark', cells: gone, n: cave.darkTurns });
+    for (const r of cave.relays) {
+      if (!r.on || !gone.includes(r.cell)) continue;
+      r.on = false;
+      ev.push({ t: 'relay', cell: r.cell, on: false });
+    }
   }
+  hurt(cave, ctx, bite, ev, { pierce: true, cause: 'the dark' });
 }
 
 export function endTurn(cave: CaveState, ctx: Ctx, rng: Rng): ActResult {
@@ -1040,8 +1103,8 @@ export function endTurn(cave: CaveState, ctx: Ctx, rng: Rng): ActResult {
 /** Leave by the way down. */
 export function descend(cave: CaveState): ActResult {
   if (cave.phase !== 'play') return no('The cave is done.');
-  if (cave.pos !== cave.exit) return no('Stand on the way down first.');
-  if (!exitOpen(cave)) return no('Sealed. Switch on every relay to open it.');
+  if (cave.pos !== cave.exit && cave.pos !== cave.hole) return no('Stand on the way down first.');
+  if (!wayDown(cave)) return no('Sealed. Switch on every relay to open it.');
   cave.phase = 'won';
   return { ok: true, events: [{ t: 'won' }] };
 }
@@ -1049,6 +1112,8 @@ export function descend(cave: CaveState): ActResult {
 export interface Forecast {
   /** HP you would lose by ending the turn standing where you are (or at `at`) */
   damage: number;
+  /** how much of that the dark takes */
+  dark: number;
   dead: boolean;
   /** per creature uid: damage it deals to you, whether it moves, special marker */
   mobs: Map<number, { dmg: number; moves: boolean; note?: 'aim' | 'beam' | 'spawn' | 'drain' }>;
@@ -1078,7 +1143,9 @@ export function forecast(cave: CaveState, ctx: Ctx, at = cave.pos): Forecast {
     else if (e.t === 'drain') get(e.uid).note = 'drain';
   }
   for (const e of ev) if (e.t === 'spawn') for (const m of cave.mobs) if (CREATURES[m.id].boss) get(m.uid).note ??= 'spawn';
-  return { damage: hp - c.hp, dead: c.phase === 'dead', mobs, beam };
+  let dark = 0;
+  for (const e of ev) if (e.t === 'hurt' && e.text === 'the dark') dark += e.n ?? 0;
+  return { damage: hp - c.hp, dark: Math.min(dark, Math.max(0, hp - c.hp)), dead: c.phase === 'dead', mobs, beam };
 }
 
 /** Cells the Auditor will sweep next turn if it is taking aim now. */
@@ -1179,7 +1246,7 @@ export function quietTurn(cave: CaveState, ctx: Ctx): boolean {
  */
 export function travelMap(cave: CaveState, ctx: Ctx): Map<number, number> {
   const out = new Map<number, number>();
-  if (cave.phase !== 'play' || cave.mobs.some((m) => m.awake)) return out;
+  if (cave.phase !== 'play' || cave.darkTurns > 0 || cave.mobs.some((m) => m.awake)) return out;
   if (cave.steps === 0 && !quietTurn(cave, ctx)) return out;
   for (const [cell, r] of routes(cave, ctx).best) if (r.turns > 0 && r.turns < cave.light) out.set(cell, r.turns);
   return out;
@@ -1202,7 +1269,7 @@ export function travelLeg(cave: CaveState, ctx: Ctx, target: number): number {
 
 /** True when the only thing left to do is end the turn. */
 export function nothingLeft(cave: CaveState, ctx: Ctx): boolean {
-  if (cave.phase !== 'play' || (cave.pos === cave.exit && exitOpen(cave))) return false;
+  if (cave.phase !== 'play' || wayDown(cave)) return false;
   if (tapActions(cave, ctx).size) return false;
   const sig = computeSignal(cave, ctx);
   return !cave.hand.some((c) => !cardBlocked(cave, ctx, c, sig));

@@ -124,8 +124,8 @@ export const APP_LIST: AppDef[] = [
     'Every cave starts with the way down and all relays marked.',
   ], 'In 40 metres, squeeze left.'),
   A('darkmode', 'Dark Mode', 'rare', 'lamp', [
-    'The dark never takes more than 2 HP a turn, and in it your attacks deal +2.',
-    'The dark only ever takes 1 HP a turn, and in it your attacks deal +3.',
+    'Walking through the dark is free. While your lamp is out, your attacks deal +2.',
+    'Also: ending a turn in the dark never costs more than 1 HP. Attacks deal +3.',
   ], 'Easier on the eyes. Harder on everything else.'),
   A('airplane', 'Airplane Mode', 'rare', 'force', [
     'Start your turn on 0 Bars: +1 Step.',

@@ -75,6 +75,18 @@ async function dismissOverlays(page) {
   }
 }
 
+let news = 0;
+const pendingNews = (page) => page.evaluate(() => window.__app.profile.news.length);
+/** Back on the title: what the run unlocked must be shown once, and closing it must leave the title usable. */
+async function closeNews(page, name, unlocked) {
+  await page.waitForTimeout(400);
+  const nice = page.locator('.modal-back.in .news .btn.primary');
+  const shown = await nice.count();
+  if (unlocked && !shown) fail(`${name}: ${unlocked} unlocks but no pop-up on the title`);
+  if (shown) { news++; await nice.click(); await page.waitForTimeout(350); }
+  if (await page.evaluate(() => window.__app.profile.news.length)) fail(`${name}: unlocks still pending after the pop-up`);
+}
+
 let lessons = 0;
 async function closeLesson(page) {
   const b = page.locator('.modal-back.in .lesson .btn');
@@ -301,9 +313,11 @@ for (const [name, dev] of DEVICES) {
   await shot(`end-${r1.end}`);
 
   // ---- second run, assisted, should reach the ending
+  const new1 = await pendingNews(page);
   if (r1.end === 'victory') await page.locator('.victory .btn.ghost').click();
   else await page.locator('.over .btn.ghost').click();
   await page.waitForSelector('.title');
+  await closeNews(page, name, new1);
   await page.locator('.menu .btn', { hasText: 'New Descent' }).click();
   await page.waitForSelector('.setup');
   await forceSeed(page, SEEDS[1]);
@@ -318,8 +332,12 @@ for (const [name, dev] of DEVICES) {
   for (const need of ['route', 'cave', 'reward', 'shop']) if (!r2.seen.includes(need) && !r1.seen.includes(need)) fail(`${name}: never saw the ${need} screen`);
 
   // ---- menus
+  const new2 = await pendingNews(page);
   await page.locator('.victory .btn.ghost, .over .btn.ghost').first().click();
   await page.waitForSelector('.title');
+  await closeNews(page, name, new2);
+  await shot('title-after');
+  if (!(await page.locator('.menu .new-dot').count())) fail(`${name}: no dot on the Archive button after a run with new entries`);
   await page.locator('.menu .btn', { hasText: 'Archive' }).click();
   await page.waitForSelector('.archive');
   for (const t of ['Creatures', 'Cards', 'Apps', 'Records']) {
@@ -346,7 +364,8 @@ for (const [name, dev] of DEVICES) {
   await ctx.close();
 }
 
-console.log(`  lessons shown: ${lessons}`);
+console.log(`  lessons shown: ${lessons}, unlock pop-ups: ${news}`);
+if (!news) fail('the unlock pop-up never appeared');
 if (lessons !== 2 * DEVICES.length) fail(`expected two lessons per player, saw ${lessons}`);
 console.log(`  fused at the bazaar: ${fusedCount}`);
 if (!fusedCount) fail('no fusion was ever made');

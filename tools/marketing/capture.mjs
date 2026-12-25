@@ -281,6 +281,9 @@ console.log(`seed ${SEED}: ${end}`, JSON.stringify(info), JSON.stringify(counts)
 if (!VIDEO && (end === 'over' || end === 'victory')) {
   await page.locator('.victory .btn.ghost, .over .btn.ghost').first().click();
   await page.waitForSelector('.title');
+  await page.waitForTimeout(400);
+  const nice = page.locator('.modal-back.in .news .btn.primary');
+  if (await nice.count()) { await nice.click(); await page.waitForTimeout(350); }
   await page.locator('.menu .btn', { hasText: 'Archive' }).click();
   await page.waitForSelector('.archive');
   await page.waitForTimeout(400);

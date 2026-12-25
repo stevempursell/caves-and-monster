@@ -489,6 +489,13 @@ const THING_DRAW: Record<string, (c: C, o: IconOpts) => void> = {
     for (const y of [-24, -10, 4]) line(c, [-10, y, 10, y], 4, '#d6a45a');
     glow(c, WARM, 10, () => { poly(c, [-10, 18, 10, 18, 0, 32]); c.fillStyle = WARM; c.fill(); });
   },
+  hole: (c) => {
+    // broken ground, lit from below
+    const rim = [-40, 4, -30, -14, -12, -18, 0, -27, 14, -17, 33, -14, 40, 6, 28, 19, 16, 32, -3, 27, -20, 33, -31, 18];
+    poly(c, rim); fillStroke(c, '#05030a', 8);
+    glow(c, WARM, 14, () => { poly(c, rim); c.lineWidth = 3.5; c.strokeStyle = WARM; c.stroke(); });
+    glow(c, WARM, 10, () => { line(c, [0, -8, 0, 10], 6, WARM); poly(c, [-12, 6, 12, 6, 0, 21]); c.fillStyle = WARM; c.fill(); });
+  },
   cache: (c) => {
     glow(c, WARM, 12, () => { rr(c, -28, -12, 56, 40, 6); fillStroke(c, '#a9774a'); });
     rr(c, -32, -22, 64, 16, 5); fillStroke(c, '#c08a55');

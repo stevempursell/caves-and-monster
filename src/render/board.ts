@@ -3,7 +3,7 @@ import type { Palette } from '../core/content/strata';
 import { STRATA } from '../core/content/strata';
 import { CREATURES } from '../core/content/creatures';
 import { computeSignal, deadCells, type Ctx, type SignalResult } from '../core/signal';
-import { exitOpen, type Forecast, type TapAction } from '../core/cave';
+import { exitOpen, type Forecast, type TapAction, inDark } from '../core/cave';
 import { drawMob, drawThing } from './icons';
 
 interface FloatText { x: number; y: number; text: string; color: string; t0: number; dur: number; size: number; }
@@ -36,8 +36,10 @@ export class BoardView {
   moves = new Map<number, TapAction>();
   /** cells you could keep walking to over several quiet turns, with the turns it takes */
   travel = new Map<number, number>();
-  /** HP you would lose ending the turn on each reachable cell */
-  danger = new Map<number, number>();
+  /** HP it would cost to walk to each reachable cell and end the turn there, and how much of that is the dark's doing */
+  danger = new Map<number, { n: number; dark: number }>();
+  /** when each cell went dark, so that it fades in */
+  private darkAt = new Map<number, number>();
   forecast: Forecast | null = null;
   /** cells the Auditor is about to sweep */
   aimed: number[] = [];
@@ -410,7 +412,8 @@ export class BoardView {
     }
 
     // where a step would hurt
-    for (const [i, dmg] of this.danger) {
+    for (const [i, d] of this.danger) {
+      const dmg = d.n - d.dark;
       if (dmg <= 0) continue;
       const [x, y] = pos(i);
       c.fillStyle = `rgba(255,80,80,${0.14 + Math.min(0.2, dmg * 0.02)})`;
@@ -426,44 +429,6 @@ export class BoardView {
       }
     }
 
-    // where you can walk / what you can use
-    if (!this.valid.size) {
-      for (const [i, turns] of this.travel) {
-        if (this.moves.has(i)) continue;
-        const [x, y] = pos(i);
-        const cx = x + cs / 2, cy = y + cs / 2;
-        c.strokeStyle = hexA(this.pal.warm, 0.45);
-        c.lineWidth = 1.5;
-        c.beginPath(); c.arc(cx, cy, cs * 0.07, 0, Math.PI * 2); c.stroke();
-        text(`${turns}`, x + cs * 0.82, y + cs * 0.2, cs * 0.2, this.pal.warm);
-      }
-      for (const [i, a] of this.moves) {
-        const [x, y] = pos(i);
-        const cx = x + cs / 2, cy = y + cs / 2;
-        if (a.kind === 'move') {
-          const dmg = this.danger.get(i) ?? 0;
-          c.fillStyle = dmg > 0 ? 'rgba(255,150,150,0.75)' : 'rgba(255,255,255,0.5)';
-          c.beginPath(); c.arc(cx, cy, cs * 0.07, 0, Math.PI * 2); c.fill();
-          if (dmg > 0) text(`−${dmg}`, x + cs * 0.76, y + cs * 0.2, cs * 0.24, '#ff9a9a');
-        } else {
-          const p = 0.5 + Math.sin(t * 5) * 0.3;
-          c.strokeStyle = hexA(a.kind === 'relay' ? this.pal.signal : '#c88aff', p);
-          c.lineWidth = 2.5;
-          c.beginPath(); c.roundRect(x + 3, y + 3, cs - 6, cs - 6, 8); c.stroke();
-        }
-      }
-    }
-    if (this.valid.size) {
-      const pulse = 0.45 + Math.sin(t * 5) * 0.2;
-      for (const i of this.valid) {
-        const [x, y] = pos(i);
-        c.fillStyle = hexA('#ffe27a', 0.08);
-        c.strokeStyle = hexA('#ffe27a', pulse);
-        c.lineWidth = 2;
-        c.beginPath(); c.roundRect(x + 3, y + 3, cs - 6, cs - 6, 7); c.fill(); c.stroke();
-      }
-    }
-
     // things worth walking to
     for (let i = 0; i < cave.cells.length; i++) {
       const p = cave.cells[i].poi;
@@ -476,6 +441,17 @@ export class BoardView {
     if (cave.exit >= 0 && seen(cave.exit)) {
       const [x, y] = pos(cave.exit);
       drawThing(c, 'exit', x + cs / 2, y + cs / 2, cs * 0.92, { on: exitOpen(cave) });
+    }
+    if (cave.hole !== undefined) {
+      const [cx, cy] = this.center(cave.hole);
+      const g = c.createRadialGradient(cx, cy, 0, cx, cy, cs * 1.6);
+      g.addColorStop(0, `rgba(255,225,150,${0.42 + (this.reduceMotion ? 0 : Math.sin(t * 2.4) * 0.06)})`);
+      g.addColorStop(1, 'rgba(255,225,150,0)');
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = g;
+      c.fillRect(cx - cs * 1.6, cy - cs * 1.6, cs * 3.2, cs * 3.2);
+      c.globalCompositeOperation = 'source-over';
+      if (cave.hole !== cave.exit) drawThing(c, 'hole', cx, cy, cs * 0.92);
     }
     // relays
     for (const r of cave.relays) {
@@ -495,6 +471,54 @@ export class BoardView {
       const [x, y] = pos(d.cell);
       drawThing(c, d.kind, x + cs / 2, y + cs / 2, cs * 0.7);
       if (d.kind !== 'snare') text(String(d.life), x + cs * 0.8, y + cs * 0.82, cs * 0.24, '#ffffff');
+    }
+
+    // the dark closing in
+    this.drawDark(cave, t);
+
+    // something is drawn there already, so no dot on top of it
+    const covered = (i: number) => (!!cave.cells[i].poi && cave.cells[i].poi !== 'geode') || i === cave.exit || i === cave.hole;
+    // where you can walk / what you can use
+    if (!this.valid.size) {
+      for (const [i, turns] of this.travel) {
+        if (this.moves.has(i)) continue;
+        const [x, y] = pos(i);
+        const cx = x + cs / 2, cy = y + cs / 2;
+        if (!covered(i)) {
+          c.strokeStyle = hexA(this.pal.warm, 0.45);
+          c.lineWidth = 1.5;
+          c.beginPath(); c.arc(cx, cy, cs * 0.07, 0, Math.PI * 2); c.stroke();
+        }
+        text(`${turns}`, x + cs * 0.82, y + cs * 0.2, cs * 0.2, this.pal.warm);
+      }
+      for (const [i, a] of this.moves) {
+        const [x, y] = pos(i);
+        const cx = x + cs / 2, cy = y + cs / 2;
+        if (a.kind === 'move') {
+          const d = this.danger.get(i);
+          const onlyDark = !!d && d.n === d.dark;
+          if (!covered(i)) {
+            c.fillStyle = !d ? 'rgba(255,255,255,0.5)' : onlyDark ? 'rgba(200,170,255,0.8)' : 'rgba(255,150,150,0.75)';
+            c.beginPath(); c.arc(cx, cy, cs * 0.07, 0, Math.PI * 2); c.fill();
+          }
+          if (d) text(`−${d.n}`, x + cs * 0.76, y + cs * 0.2, cs * 0.24, onlyDark ? '#cdb2ff' : '#ff9a9a');
+        } else {
+          const p = 0.5 + Math.sin(t * 5) * 0.3;
+          c.strokeStyle = hexA(a.kind === 'relay' ? this.pal.signal : '#c88aff', p);
+          c.lineWidth = 2.5;
+          c.beginPath(); c.roundRect(x + 3, y + 3, cs - 6, cs - 6, 8); c.stroke();
+        }
+      }
+    }
+    if (this.valid.size) {
+      const pulse = 0.45 + Math.sin(t * 5) * 0.2;
+      for (const i of this.valid) {
+        const [x, y] = pos(i);
+        c.fillStyle = hexA('#ffe27a', 0.08);
+        c.strokeStyle = hexA('#ffe27a', pulse);
+        c.lineWidth = 2;
+        c.beginPath(); c.roundRect(x + 3, y + 3, cs - 6, cs - 6, 7); c.fill(); c.stroke();
+      }
     }
 
     // smooth token positions
@@ -616,12 +640,37 @@ export class BoardView {
     c.setTransform(1, 0, 0, 1, sx * this.dpr, sy * this.dpr);
     c.drawImage(this.fogLayer, 0, 0);
     c.setTransform(this.dpr, 0, 0, this.dpr, sx * this.dpr, sy * this.dpr);
-    if (cave.light <= 0) {
-      c.fillStyle = 'rgba(10,0,20,0.35)';
-      c.fillRect(0, 0, this.cssW, this.cssH);
-    }
 
     this.drawFx(c);
+  }
+
+  /** The dark, one ring further in for every turn the lamp has been out, and a warning on the ring that goes next. */
+  private drawDark(cave: CaveState, t: number) {
+    const c = this.c, cs = this.cs;
+    const fresh = !this.darkAt.size;
+    const next = cave.light <= 1 ? cave.darkTurns + 1 : 0;
+    for (let i = 0; i < cave.cells.length; i++) {
+      const [cx, cy] = this.center(i);
+      if (!inDark(cave, i)) {
+        this.darkAt.delete(i);
+        if (next && inDark(cave, i, next) && cave.cells[i].seen && cave.cells[i].t !== 'rock') {
+          c.fillStyle = `rgba(120,70,200,${this.reduceMotion ? 0.2 : 0.17 + Math.sin(t * 3.4) * 0.09})`;
+          c.fillRect(cx - cs / 2 + 1, cy - cs / 2 + 1, cs - 2, cs - 2);
+        }
+        continue;
+      }
+      // already dark when the screen opened: no fade
+      if (!this.darkAt.has(i)) this.darkAt.set(i, fresh && cave.darkTurns > 1 ? -9 : t);
+      const k = Math.min(1, (t - this.darkAt.get(i)!) / 0.7);
+      const sway = this.reduceMotion ? 0 : Math.sin(t * 1.7 + hash(i) * 9) * cs * 0.06;
+      const r = cs * 1.02 + sway;
+      const g = c.createRadialGradient(cx, cy, cs * 0.3, cx, cy, r);
+      g.addColorStop(0, `rgba(7,2,16,${0.66 * k})`);
+      g.addColorStop(0.45, `rgba(9,3,20,${0.42 * k})`);
+      g.addColorStop(1, 'rgba(9,3,20,0)');
+      c.fillStyle = g;
+      c.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
   }
 
   private drawFx(c: CanvasRenderingContext2D) {

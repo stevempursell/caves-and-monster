@@ -40,7 +40,7 @@ cards and a lamp that is running out.
 
 1. **Nothing is hidden once you can see it.** Creatures act the same way every time. The End Turn button
    tells you exactly what the turn will cost before you press it. When you lose, you can see why.
-2. **The lamp is the clock.** Stay to loot and the Light runs down. At zero, the dark starts taking HP.
+2. **The lamp is the clock.** Stay to loot and the Light runs down. At zero, the dark closes in from the edges.
 3. **Where you stand matters.** Old relays flood the caves with signal. Tech cards hit harder the more
    Bars you have and do nothing with none.
 4. **A place, not a dungeon.** A fungus commune that votes on everything, a ministry of basalt
@@ -249,7 +249,7 @@ Your lamp burns down one notch a turn.
 
 You can leave now with what you have. Or you can go and open that cache.
 
-At zero the dark takes 1 HP. Then 2. Then 3.
+At zero the dark comes in from the edges, one ring a turn. Don't be standing in it.
 ```
 
 **The apps** (text only, or with `store-4.jpg`)

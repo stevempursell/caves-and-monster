@@ -9,8 +9,8 @@ import { EXPLORER_BY_ID } from '../../core/content/explorers';
 import { LORE_BY_ID } from '../../core/content/lore';
 import { computeSignal } from '../../core/signal';
 import {
-  aimedCells, cardBlocked, chainReady, deployAt, exitOpen, forecast, mobAt, needsTarget, nothingLeft, playerBars, quietTurn, relayAt, tapActions,
-  travelLeg, travelMap, validTargets,
+  aimedCells, cardBlocked, chainReady, darkBite, darkRings, deployAt, exitOpen, forecast, inDark, mobAt, needsTarget, nothingLeft, playerBars, quietTurn, relayAt, tapActions,
+  travelLeg, travelMap, validTargets, wayDown,
   type CaveEvent,
 } from '../../core/cave';
 import { CORE, ctxOf, finishCave, runDescend, runEndTurn, runPlay, runTap, type RunActResult } from '../../core/run';
@@ -71,8 +71,18 @@ const HINTS: Hint[] = [
     done: (s) => s.cave.pos === s.cave.exit,
   },
   {
+    id: 'cleared', tip: 'cleared', when: (s) => s.cave.hole !== undefined,
+    text: (s) => `Floor cleared, but ${s.cave.light > 0 ? 'the light is going out' : 'the dark is closing in'}. The ground gave way where the last creature fell: leave through there or by the usual way down.`,
+    mark: (s) => [s.cave.hole!],
+    done: (s) => wayDown(s.cave),
+  },
+  {
+    id: 'dark', tip: 'dark', when: (s) => s.cave.darkTurns > 0,
+    text: 'Your lamp is out. Now the dark closes in from the edges, one ring every turn. Walking into a dark square costs 1 HP, and so does ending your turn in one. Relays go off when it reaches them. Lit squares are safe.',
+  },
+  {
     id: 'light', when: (s) => s.cave.light <= 3,
-    text: 'Your lamp is nearly out. At 0 Light the dark starts taking HP, a little more every turn.',
+    text: 'Your lamp is nearly out. At 0 Light the dark starts closing in from the edges of the cave, and it hurts to be in it.',
   },
 ];
 
@@ -208,8 +218,9 @@ export class CaveScreen implements Screen {
     b.travel = travelMap(cave, ctx);
     for (const [cell, a] of b.moves) {
       if (a.kind !== 'move') continue;
-      const d = forecast(cave, ctx, cell).damage;
-      if (d > 0) b.danger.set(cell, d);
+      const f = forecast(cave, ctx, cell);
+      const n = Math.max(0, f.damage) + a.hurt;
+      if (n > 0) b.danger.set(cell, { n, dark: f.dark + a.hurt });
     }
   }
 
@@ -243,7 +254,7 @@ export class CaveScreen implements Screen {
     const dark = cave.light <= 0;
     clear(this.statEl);
     this.statEl.append(
-      h('div', { class: `stat light ${dark ? 'dark' : cave.light <= 3 ? 'low' : ''}`, onTap: () => this.say(dark ? (this.app.run!.apps.includes('darkmode') ? 'The lamp is out. With Dark Mode the dark takes 1 HP at the end of every turn.' : `The lamp is out. The dark deals ${cave.darkTurns + 1} at the end of this turn, and more each turn after.`) : `Light ${cave.light}: your lamp burns down by 1 at the end of every turn. At 0 the dark starts taking HP.`) },
+      h('div', { class: `stat light ${dark ? 'dark' : cave.light <= 3 ? 'low' : ''}`, onTap: () => this.say(dark ? this.darkText() : `Light ${cave.light}: your lamp burns down by 1 every turn. At 0 the dark closes in from the edges, a ring a turn.`) },
         h('small', null, 'LIGHT'), h('b', null, dark ? 'OUT' : String(cave.light))),
       h('div', { class: `stat bars ${bars === 0 ? 'none' : ''}`, onTap: () => this.say(bars ? `${bars} Bar${bars === 1 ? '' : 's'} where you stand. Tech cards multiply by this.` : 'No signal here. Tech cards will not work. Find a relay, or walk back into the glow.') },
         h('small', null, 'BARS'), meter, bars > 5 ? h('b', null, `+${bars - 5}`) : null),
@@ -252,6 +263,16 @@ export class CaveScreen implements Screen {
       h('div', { class: 'stat', onTap: () => this.say(`${cave.energy} Energy left this turn. Cards cost Energy to play.`) },
         h('small', null, 'ENERGY'), pips(cave.energy, cave.maxEnergy, 'energy')),
     );
+  }
+
+  /** What the dark is doing, and what it costs where you stand. */
+  darkText(): string {
+    const cave = this.cave;
+    const free = this.run.apps.includes('darkmode');
+    const bite = darkBite(cave, this.ctx);
+    if (bite) return `You are in the dark. Ending your turn here costs ${bite} HP${free ? '.' : ', and each dark square you walk into costs 1.'}`;
+    if (cave.darkTurns >= darkRings(cave)) return 'Your lamp is out and the dark is everywhere but here.';
+    return `Your lamp is out. The dark closes in every turn. Dark squares cost ${free ? 'HP to stop in.' : '1 HP to enter and 1 to stop in.'}`;
   }
 
   /** The number a Bars-scaled card would produce right now. */
@@ -296,17 +317,17 @@ export class CaveScreen implements Screen {
     const cave = this.cave;
     clear(this.ctrlEl);
     const f = this.board.forecast;
-    const onExit = cave.exit >= 0 && cave.pos === cave.exit;
-    const open = exitOpen(cave);
+    const onExit = cave.pos === cave.exit || cave.pos === cave.hole;
+    const open = wayDown(cave);
     const off = this.busy || cave.phase !== 'play';
     const pile = h('button', { class: 'btn pile', 'aria-label': 'Draw pile', onTap: () => this.showPiles() },
       h('span', null, h('b', null, cave.draw.length), h('small', null, 'draw')),
     );
     const dmg = f?.damage ?? 0;
     const end = btn(
-      h('span', null, 'END TURN', h('small', null, f?.dead ? `−${dmg} HP: fatal` : dmg > 0 ? `you take ${dmg}` : cave.light <= 0 ? 'the dark is waiting' : `Light ${cave.light} → ${Math.max(0, cave.light - 1)}`)),
+      h('span', null, 'END TURN', h('small', null, f?.dead ? `−${dmg} HP: fatal` : dmg > 0 ? (f!.dark === dmg ? `the dark takes ${dmg}` : `you take ${dmg}`) : cave.light <= 0 ? 'the dark closes in' : `Light ${cave.light} → ${Math.max(0, cave.light - 1)}`)),
       () => this.endTurn(),
-      `end ${dmg > 0 ? 'hurt' : ''} ${f?.dead ? 'fatal' : ''} ${onExit && open ? 'second' : ''}`,
+      `end ${dmg > 0 ? (f!.dark === dmg ? 'gloom' : 'hurt') : ''} ${f?.dead ? 'fatal' : ''} ${onExit && open ? 'second' : ''}`,
       off,
     );
     this.ctrlEl.append(pile);
@@ -359,8 +380,9 @@ export class CaveScreen implements Screen {
     if (cave.phase !== 'play') return;
     const hasMoves = this.board.moves.size > 0 || this.board.travel.size > 0;
     const playable = cave.hand.some((c) => !cardBlocked(cave, this.ctx, c));
-    const onExit = cave.exit >= 0 && cave.pos === cave.exit;
-    const text = onExit && exitOpen(cave) ? 'You are on the way down. Descend when you are ready.'
+    const text = wayDown(cave) ? 'You are on the way down. Descend when you are ready.'
+      : cave.light <= 0 ? (cave.hole !== undefined && !inDark(cave, cave.pos) ? 'Floor cleared, but the dark is closing in. Get to a way down.' : this.darkText())
+      : cave.hole !== undefined ? 'Floor cleared, but the light is going out. Leave by either way down.'
       : this.board.travel.size ? 'Tap a dot to walk. Tap a ring to keep walking; its number is the Light it costs.'
       : hasMoves || playable ? 'Tap a dot to walk. Tap a card, or drag it onto the cave, to use it.'
       : 'Nothing left to do this turn. End Turn.';
@@ -450,7 +472,12 @@ export class CaveScreen implements Screen {
       this.deselect();
       return this.inspectCell(cell);
     }
-    if (this.board.moves.has(cell)) return void this.act(() => runTap(this.run, cell));
+    const move = this.board.moves.get(cell);
+    if (move) {
+      const go = () => this.act(() => runTap(this.run, cell));
+      if (move.kind === 'move' && move.hurt >= this.cave.hp) return void confirmModal('That would kill you', `Walking there through the dark costs ${move.hurt} HP and you have ${this.cave.hp}.`, 'Walk anyway', go, true);
+      return void go();
+    }
     if (this.board.travel.has(cell)) return void this.walkTo(cell);
     this.inspectCell(cell);
   }
@@ -486,6 +513,7 @@ export class CaveScreen implements Screen {
       const names = { hotspot: 'Pocket Relay', decoy: 'Decoy', snare: 'Snare', spore: 'Mycelium Patch' } as const;
       return this.renderInfo(h('span', null, h('b', null, names[dp.kind]), dp.kind === 'snare' ? 'Waiting for something to step on it.' : `${dp.life} turn${dp.life === 1 ? '' : 's'} left.`));
     }
+    if (cell === cave.hole) return this.renderInfo(h('span', null, h('b', null, 'A way down'), 'The floor gave way under the last creature here. Stand on it and Descend.'));
     if (cell === cave.exit) return this.renderInfo(h('span', null, h('b', null, 'The way down'), exitOpen(cave) ? 'Stand on it and Descend.' : 'Sealed until every relay is on.'));
     const poi: Record<string, string> = {
       cache: 'Supply cache. Walk onto it for Quartz.',
@@ -502,7 +530,7 @@ export class CaveScreen implements Screen {
       vent: 'Steam vent. Anything ending a turn on it takes 3.',
       floor: c.moss ? 'Static Moss. Costs 2 Steps to enter and soaks up signal.' : dead ? 'Dead air. No signal carries here.' : `Open cave. ${this.board.sig?.bars[cell] ?? 0} Bars here.`,
     };
-    this.renderInfo(h('span', null, terr[c.t] ?? ''));
+    this.renderInfo(h('span', null, inDark(cave, cell) && c.t !== 'rock' && c.t !== 'crystal' ? h('em', { class: 'gloom' }, 'In the dark. ') : null, terr[c.t] ?? ''));
   }
 
   showPiles() {
@@ -691,9 +719,9 @@ export class CaveScreen implements Screen {
           break;
         case 'hurt':
           this.shownHp = Math.max(0, this.shownHp - (e.n ?? 0));
-          b.float(cave.pos, `−${e.n ?? 0}`, '#ff6a6a', 20, 1.2);
-          b.flash([cave.pos], '#ff3b3b', 0.3);
-          b.doShake(5);
+          b.float(cave.pos, `−${e.n ?? 0}`, e.text === 'the dark' ? '#cdb2ff' : '#ff6a6a', 20, 1.2);
+          b.flash([cave.pos], e.text === 'the dark' ? '#7a48d8' : '#ff3b3b', 0.3);
+          b.doShake(e.text === 'the dark' ? 2 : 5);
           audio.sfx('fail');
           haptic.warning();
           this.renderTop();
@@ -741,6 +769,23 @@ export class CaveScreen implements Screen {
         case 'light': b.float(cave.pos, `${(e.n ?? 0) < 0 ? '−' : '+'}${Math.abs(e.n ?? 0)} Light`, b.pal.warm, 14); audio.sfx('fullbars'); break;
         case 'gain': b.float(cave.pos, e.text ?? '', b.pal.warm, 14); audio.sfx('mult'); break;
         case 'drain': b.float(cell, 'DRAINED', '#ff6a6a', 12); break;
+        case 'dark':
+          if (e.n === 1) { toast('Your lamp is out. The dark is closing in.', 'bad'); audio.sfx('burnout'); } else audio.sfx('whoosh');
+          await wait(260);
+          break;
+        case 'cleared': {
+          b.ring(cell, b.pal.warm, b.cs * 3, 0.9, 3);
+          b.burst(cell, b.pal.warm, 14, 70);
+          audio.sfx('clear');
+          haptic.success();
+          const lit = cave.light > 0;
+          const note = h('div', { class: 'cleared' }, h('b', null, 'FLOOR CLEARED'), h('span', null, lit ? 'but the light is going out' : 'get to a way down'));
+          this.board.canvas.parentElement!.appendChild(note);
+          setTimeout(() => note.classList.add('out'), 2400);
+          setTimeout(() => note.remove(), 2900);
+          await wait(350);
+          break;
+        }
         case 'text': b.float(cave.pos, e.text ?? '', b.pal.signal, 14); break;
         default: break;
       }

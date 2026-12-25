@@ -3,7 +3,7 @@ import { fmtData, fmtMult } from '../src/core/format';
 import { Rng } from '../src/core/rng';
 import { generateCave } from '../src/core/gen';
 import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
-import { createCave, endTurn, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
+import { createCave, endTurn, exitOpen, inDark, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
 import { UNLOCK_HINT, defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
 import { newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, leaveNode, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
 import { CARDS, CARD_LIST, FUSIONS, cardText, partnerHeld } from '../src/core/content/cards';
@@ -172,23 +172,106 @@ describe('moving and acting', () => {
     expect(sleeper.cell).toBe(cave.pos + 1);
     expect(cave.hp).toBe(before);
   });
-  it('the dark hurts more every turn once the lamp is out', () => {
+  it('the dark closes in a ring a turn, takes the relays, and only hurts where it is dark', () => {
     const cave = room([]);
+    const relay = 4 * 7, middle = 4 * 7 + 3;
     cave.light = 1;
+    cave.pos = 7 + 1; // second ring from the edge
+    expect(inDark(cave, 0)).toBe(false);
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.darkTurns).toBe(1);
+    expect(inDark(cave, 0)).toBe(true);
+    expect(inDark(cave, cave.pos)).toBe(false);
+    expect(cave.relays.find((r) => r.cell === relay)!.on).toBe(false);
+    expect(cave.hp).toBe(20);
+    endTurn(cave, ctx(), new Rng(1));
+    expect(inDark(cave, cave.pos)).toBe(true);
+    expect(cave.hp).toBe(20); // it went dark at the end of that turn: there is a turn to walk out
+    const f = forecast(cave, ctx());
+    expect([f.damage, f.dark]).toEqual([1, 1]);
     endTurn(cave, ctx(), new Rng(1));
     expect(cave.hp).toBe(19);
+    cave.pos = middle;
+    expect(inDark(cave, middle)).toBe(false);
     endTurn(cave, ctx(), new Rng(1));
-    expect(cave.hp).toBe(17);
+    expect(cave.hp).toBe(19);
+    // everything is dark now, and from here on it gets worse, so no cave can last for ever
+    const lost: number[] = [];
+    for (let k = 0; k < 3; k++) { const h = cave.hp; endTurn(cave, ctx(), new Rng(1)); lost.push(h - cave.hp); }
+    expect(lost).toEqual([1, 2, 3]);
+  });
+  it('walking into the dark costs 1 HP a square, said beforehand, and never more than it has to', () => {
+    const cave = room([]);
+    cave.darkTurns = 2;
+    cave.pos = 3 * 7 + 2;
+    const act = tapActions(cave, ctx()).get(1 * 7 + 2)!;
+    expect(act).toEqual({ kind: 'move', cost: 2, hurt: 1 });
+    // round the corner in the light rather than straight through the dark, if the Steps allow
+    cave.steps = 4;
+    cave.cells[4 * 7 + 2].t = 'rock';
+    expect(tapActions(cave, ctx()).get(5 * 7 + 2)).toEqual({ kind: 'move', cost: 4, hurt: 0 });
+    cave.steps = 3;
+    expect(tapActions(cave, ctx()).has(5 * 7 + 2)).toBe(false);
+    expect(tapCell(cave, ctx(), new Rng(1), 1 * 7 + 2).ok).toBe(true);
+    expect(cave.hp).toBe(19);
     const dm = room([], ['darkmode']);
-    dm.light = 1;
-    endTurn(dm, ctx(['darkmode']), new Rng(1));
-    endTurn(dm, ctx(['darkmode']), new Rng(1));
-    endTurn(dm, ctx(['darkmode']), new Rng(1));
-    expect(dm.hp).toBe(15); // 1, 2, 2
-    const d2 = room([], ['darkmode']);
-    d2.light = 1;
-    for (let k = 0; k < 3; k++) endTurn(d2, { ...ctx(['darkmode']), lv: { darkmode: 2 } }, new Rng(1));
-    expect(d2.hp).toBe(17); // 1 a turn
+    dm.darkTurns = 9;
+    expect(tapActions(dm, ctx(['darkmode'])).get(5 * 7 + 3)).toEqual({ kind: 'move', cost: 2, hurt: 0 });
+    expect(forecast(dm, ctx(['darkmode'])).damage).toBe(6);
+    expect(forecast(dm, { ...ctx(['darkmode']), lv: { darkmode: 2 } }).damage).toBe(1);
+    dm.hp = 1;
+    dm.pos = 3 * 7 + 3;
+    dm.steps = 3;
+    expect(tapCell(dm, ctx(), new Rng(1), 1 * 7 + 3).ok).toBe(true); // without the app
+    expect(dm.phase).toBe('dead');
+  });
+  it('lamp oil pushes the dark back a ring and holds it there while it burns', () => {
+    const cave = room(['lantern']);
+    cave.light = 0;
+    cave.darkTurns = 2;
+    expect(playCard(cave, ctx(), new Rng(1), 0).ok).toBe(true);
+    expect([cave.light, cave.darkTurns]).toEqual([2, 1]);
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.darkTurns).toBe(1);
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.darkTurns).toBe(2);
+  });
+  it('the last creature to die leaves a second way down, lit, even in a sealed cave', () => {
+    const cave = room(['pickaxe', 'pickaxe']);
+    cave.quirk = 'gate';
+    cave.relays[0].on = false;
+    const spot = cave.pos - 7;
+    const a = makeMob(cave, ctx(), 'grub', spot, true), b = makeMob(cave, ctx(), 'grub', 1 * 7 + 1, false);
+    a.hp = b.hp = 1;
+    cave.mobs.push(a, b);
+    playCard(cave, ctx(), new Rng(1), 0, spot);
+    expect(cave.hole).toBeUndefined(); // one is still asleep somewhere
+    b.cell = spot;
+    const res = playCard(cave, ctx(), new Rng(1), 0, spot);
+    expect(res.events.some((e) => e.t === 'cleared' && e.cell === spot)).toBe(true);
+    expect(cave.hole).toBe(spot);
+    cave.darkTurns = 9;
+    expect(inDark(cave, spot)).toBe(false);
+    expect(inDark(cave, 4 * 7 + 3)).toBe(true);
+    expect(descend(cave).ok).toBe(false);
+    cave.pos = cave.exit;
+    expect(descend(cave).ok).toBe(false); // still sealed
+    cave.pos = spot;
+    expect(descend(cave).ok).toBe(true);
+    expect(cave.phase).toBe('won');
+  });
+  it('a sealed way down stays open once it has been opened', () => {
+    const cave = room([]);
+    cave.quirk = 'gate';
+    cave.relays[0].on = false;
+    cave.pos = 4 * 7 + 1;
+    expect(exitOpen(cave)).toBe(false);
+    tapCell(cave, ctx(), new Rng(1), 4 * 7);
+    expect(exitOpen(cave)).toBe(true);
+    cave.light = 1;
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.relays[0].on).toBe(false);
+    expect(exitOpen(cave)).toBe(true);
   });
   it('descends only from the way down', () => {
     const cave = room([]);
@@ -327,6 +410,21 @@ describe('run flow', () => {
     expect(unlocks.some((u) => u.kind === 'explorer')).toBe(true);
     expect(reportRun(profile, run)).toEqual([]);
     expect(profile.runs).toBe(1);
+  });
+  it('keeps what is new until it has been shown', () => {
+    const { news: _n, fresh: _f, ...old } = { ...defaultProfile(), runs: 1, guide: ['grub'] }; // saved before these fields existed
+    const p = migrateProfile(old);
+    const run = newRun(p, { explorer: 'surveyor', seed: 5 });
+    run.lore.push('a1');
+    run.photos.push('grub', 'shell');
+    run.fused = ['jackhammer'];
+    run.phase = 'over';
+    const out = reportRun(p, run);
+    expect(out.map((u) => u.id)).toContain('overgrowth');
+    expect(p.news).toEqual(out);
+    expect(p.fresh.sort()).toEqual(['card:jackhammer', 'card:overgrowth', 'creature:shell', 'lore:a1']);
+    reportRun(p, run);
+    expect(p.news).toEqual(out); // once only
   });
   it('migrates old or broken profiles to defaults', () => {
     expect(migrateProfile(null).explorers).toEqual(['surveyor']);

@@ -187,6 +187,7 @@ small { font-size: 11.5px; color: var(--muted); }
 .info > span { display: block; }
 .info b { margin-right: 4px; }
 .info em { font-style: normal; color: var(--warm); }
+.info em.gloom { color: #cdb2ff; }
 .info .quote { color: var(--muted); font-style: italic; }
 .info .pulse { color: var(--warm); font-weight: 700; animation: pulse 1.2s infinite; }
 .inline-ic { width: 22px; height: 22px; vertical-align: middle; margin-right: 4px; }
@@ -212,6 +213,8 @@ small { font-size: 11.5px; color: var(--muted); }
 .controls .end small { color: #4a2a00; font-family: var(--mono); letter-spacing: 0; font-size: 11.5px; }
 .controls .end.hurt { background: linear-gradient(180deg, #ff8a7a, #8a2a2a); color: #fff; box-shadow: 0 0 22px #ff3b3b44; }
 .controls .end.hurt small { color: #ffe1dc; font-weight: 700; }
+.controls .end.gloom { background: linear-gradient(180deg, #a98af0, #3f2580); color: #fff; box-shadow: 0 0 22px #7a48d844; }
+.controls .end.gloom small { color: #ece2ff; font-weight: 700; }
 .controls .end.second { flex: 0 0 34%; font-size: 13px; box-shadow: none; opacity: 0.85; }
 .controls .end.going { animation: pulse 0.6s infinite; }
 .controls .auto { flex: 0 0 74px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
@@ -253,6 +256,11 @@ small { font-size: 11.5px; color: var(--muted); }
 .cave-intro .need b { color: var(--warm); font-family: var(--mono); }
 .taunt { font-style: italic; color: #ffb0b0; }
 @keyframes rise { from { transform: translateY(20px); opacity: 0; } }
+.cleared { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); z-index: 15; pointer-events: none; white-space: nowrap; display: flex; flex-direction: column; align-items: center; padding: 10px 20px; border-radius: 16px; background: #0c0816ee; border: 1px solid #ffc35a88; box-shadow: 0 0 34px #ffc35a33; animation: fadein 0.25s; transition: opacity 0.4s; }
+.cleared b { font: 400 19px var(--head); color: var(--warm); letter-spacing: 0.5px; }
+.cleared span { font-size: 13px; color: var(--ink); }
+.cleared.out { opacity: 0; }
+@keyframes fadein { from { opacity: 0; } }
 .result { position: absolute; left: 20px; right: 20px; top: 36%; z-index: 30; text-align: center; padding: 22px; border-radius: 22px; background: #0c0816f2; animation: slam 0.4s cubic-bezier(.2,1.6,.4,1); }
 .result h2 { font-size: 30px; }
 .result.win { border: 1px solid #7dff7a88; box-shadow: 0 0 50px #7dff7a33; } .result.win h2 { color: var(--good); }
@@ -299,6 +307,18 @@ small { font-size: 11.5px; color: var(--muted); }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
 .stats div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 4px; display: flex; flex-direction: column; }
 .stats b { font: 700 14px var(--mono); }
+.has-dot { position: relative; }
+.new-dot { position: absolute; top: -4px; right: -4px; z-index: 2; width: 13px; height: 13px; border-radius: 50%; background: #2f9bff; border: 2px solid #0c0816; box-shadow: 0 0 9px #2f9bffaa; pointer-events: none; }
+.tech { position: relative; }
+.tab .new-dot { top: 1px; right: 1px; width: 11px; height: 11px; }
+.news .card-grid { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); max-height: 50vh; overflow-y: auto; }
+.news .card-grid.n1 { grid-template-columns: minmax(0, 190px); justify-content: center; }
+.news-card { display: flex; flex-direction: column; gap: 5px; text-align: center; }
+.news-card .card { flex: 1; }
+.news-card small { min-height: 2.6em; line-height: 1.3; }
+.news-explorer { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--c, #c88aff) 55%, transparent); border-radius: 14px; padding: 12px; }
+.news-explorer > div:last-child { display: flex; flex-direction: column; }
+.news-explorer p { font-size: 13px; color: var(--muted); margin-top: 3px; }
 .unlocks { display: flex; flex-direction: column; gap: 8px; }
 .unlock { background: linear-gradient(90deg, #2a1a40, #1a1030); border: 1px solid #c88aff55; border-radius: 14px; padding: 10px; display: flex; flex-direction: column; animation: rise 0.4s; }
 .unlock small { color: #c88aff; letter-spacing: 1.5px; font-size: 10px; }

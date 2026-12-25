@@ -79,7 +79,12 @@ export interface CaveState {
   steps: number;
   maxSteps: number;
   light: number;
+  /** turns the lamp has been out, which is also how many rings of the map the dark has swallowed */
   darkTurns: number;
+  /** a second way down, opened where the last creature died */
+  hole?: number;
+  /** a sealed shaft that has been opened */
+  unsealed?: boolean;
   turn: number;
   handSize: number;
   hand: CardInst[];
@@ -241,6 +246,13 @@ export interface RunRecord {
   cause?: string;
 }
 
+export interface Unlock {
+  kind: 'explorer' | 'card' | 'app' | 'patch';
+  id: string;
+  name: string;
+  why: string;
+}
+
 export interface Profile {
   v: number;
   explorers: string[];
@@ -251,6 +263,10 @@ export interface Profile {
   fusions: string[];
   /** one-time lessons already shown */
   tips: string[];
+  /** unlocks the title screen has not shown yet */
+  news: Unlock[];
+  /** new things not looked at yet, as `kind:id` (card, app, creature, lore, explorer) */
+  fresh: string[];
   /** creatures documented in the field guide */
   guide: string[];
   maxPatch: number;

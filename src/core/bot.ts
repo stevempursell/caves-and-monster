@@ -3,7 +3,7 @@
 import { runTap, runPlay, runEndTurn, runDescend, ctxOf } from './run';
 import type { CaveState, RunState } from './types';
 import { CARDS, cardCost } from './content/cards';
-import { cardBlocked, exitOpen, forecast, free, needsTarget, playerBars, previewPlay, reachable, tapActions, validTargets } from './cave';
+import { cardBlocked, exitOpen, forecast, free, inDark, needsTarget, playerBars, previewPlay, reachable, tapActions, validTargets, wayDown } from './cave';
 import { computeSignal, manhattan, neighbors4 } from './signal';
 import { Rng } from './rng';
 
@@ -131,7 +131,7 @@ function goal(run: RunState): number {
     if (p === 'spring' && hurt) consider(cell, -2);
   }
   // a sealed shaft only opens once every relay is on: those come first, lamp or no lamp
-  const sealed = cave.quirk === 'gate' && !exitOpen(cave);
+  const sealed = cave.quirk === 'gate' && !exitOpen(cave) && cave.hole === undefined;
   for (const r of cave.relays) {
     if (r.on || !cave.cells[r.cell].seen) continue;
     if (!hasTech && cave.quirk !== 'gate' && cave.boss !== 'root') continue;
@@ -141,7 +141,8 @@ function goal(run: RunState): number {
     }
   }
   if (best >= 0 && (sealed || bs * 1.6 < budget)) return best;
-  if (cave.exit >= 0 && cave.cells[cave.exit].seen && exitOpen(cave) && d.has(cave.exit)) return cave.exit;
+  const outs = [cave.exit, cave.hole ?? -1].filter((c) => c >= 0 && cave.cells[c].seen && wayDown(cave, c) && d.has(c));
+  if (outs.length) return outs.sort((a, b) => d.get(a)! - d.get(b)!)[0];
   // frontier: a seen open cell next to something unseen
   best = -1; bs = Infinity;
   for (const [cell, dd] of d) {
@@ -184,9 +185,9 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
     const ctx = ctxOf(run);
     const foes = threat(cave);
     // leave when the lamp is low or there is nothing left worth the oil
-    if (cave.pos === cave.exit && exitOpen(cave)) {
+    if (wayDown(cave)) {
       const g = goal(run);
-      if (g < 0 || g === cave.exit || cave.light <= 2 || cave.hp <= cave.maxHp * 0.3) { A.descend(); return; }
+      if (g < 0 || g === cave.exit || g === cave.hole || cave.light <= 2 || cave.hp <= cave.maxHp * 0.3) { A.descend(); return; }
     }
     // the Root is armoured by every dark relay: light them before anything else
     if (cave.boss === 'root' && cave.steps > 0) {
@@ -246,7 +247,7 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
           const can = attackers.some((c) => !cardBlocked(cave, ctx, c, sig) && validTargets(cave, ctx, c, sig).some((t) => cave.mobs.some((m) => m.cell === t)));
           cave.pos = home;
           if (!can) continue;
-          const s = forecast(cave, ctx, cell).damage + cost * 0.1;
+          const s = forecast(cave, ctx, cell).damage + r.hurt.get(cell)! + cost * 0.1;
           if (s < bs) { bs = s; best = cell; }
         }
         if (best >= 0 && A.tap(best)) continue;
@@ -280,11 +281,11 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
   if (cave.phase !== 'play') return;
   const ctx = ctxOf(run);
   // before ending: step out of harm's way if we can, then brace for what is left
-  if (threat(cave).length && cave.steps > 0) {
+  if ((threat(cave).length || inDark(cave, cave.pos)) && cave.steps > 0) {
     const r = reachable(cave, ctx);
     let best = cave.pos, bs = forecast(cave, ctx).damage;
     for (const [cell] of r.cost) {
-      const d = forecast(cave, ctx, cell).damage;
+      const d = forecast(cave, ctx, cell).damage + r.hurt.get(cell)!;
       if (d < bs) { bs = d; best = cell; }
     }
     if (best !== cave.pos) A.tap(best);

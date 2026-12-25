@@ -1,4 +1,4 @@
-import type { Profile, RunRecord, RunState } from './types';
+import type { Profile, RunRecord, RunState, Unlock } from './types';
 import { CORE, runScore } from './run';
 import { CARDS } from './content/cards';
 import { APPS } from './content/apps';
@@ -18,6 +18,8 @@ export function defaultProfile(): Profile {
     guide: [],
     fusions: [],
     tips: [],
+    news: [],
+    fresh: [],
     maxPatch: 0,
     wins: 0,
     runs: 0,
@@ -38,13 +40,6 @@ export function migrateProfile(p: Partial<Profile> | null | undefined): Profile 
   const d = defaultProfile();
   if (!p || typeof p !== 'object' || p.v !== PROFILE_VERSION) return d;
   return { ...d, ...p, settings: { ...d.settings, ...(p.settings ?? {}) } } as Profile;
-}
-
-export interface Unlock {
-  kind: 'explorer' | 'card' | 'app' | 'patch';
-  id: string;
-  name: string;
-  why: string;
 }
 
 /** Strata whose warden was passed (5 = reached the surface). */
@@ -79,16 +74,24 @@ export function reportRun(profile: Profile, run: RunState): Unlock[] {
   const score = runScore(run);
   profile.runs++;
   profile.deepest = Math.max(profile.deepest, depth);
-  for (const l of run.lore) if (!profile.lore.includes(l) && LORE_BY_ID[l]) profile.lore.push(l);
-  for (const g of run.photos) if (!profile.guide.includes(g) && CREATURES[g]) profile.guide.push(g);
-  for (const f of run.fused ?? []) if (!profile.fusions.includes(f) && CARDS[f]) profile.fusions.push(f);
+  const file = (list: string[], id: string, kind: string, real: unknown) => {
+    if (!real || list.includes(id)) return;
+    list.push(id);
+    profile.fresh.push(`${kind}:${id}`);
+  };
+  for (const l of run.lore) file(profile.lore, l, 'lore', LORE_BY_ID[l]);
+  for (const g of run.photos) file(profile.guide, g, 'creature', CREATURES[g]);
+  for (const f of run.fused ?? []) file(profile.fusions, f, 'card', CARDS[f]);
   profile.tutorialDone = true;
   if (won) {
     profile.wins++;
     profile.explorerWins[run.explorer] = (profile.explorerWins[run.explorer] ?? 0) + 1;
   }
   if (run.daily) profile.dailyBest[run.daily] = Math.max(profile.dailyBest[run.daily] ?? 0, score);
-  return checkUnlocks(profile, { won, patch: run.patch, caves: run.stats.caves });
+  const out = checkUnlocks(profile, { won, patch: run.patch, caves: run.stats.caves });
+  profile.news.push(...out);
+  for (const u of out) if (u.kind !== 'patch') profile.fresh.push(`${u.kind}:${u.id}`);
+  return out;
 }
 
 export function checkUnlocks(profile: Profile, r: { won: boolean; patch: number; caves: number }): Unlock[] {
