@@ -166,9 +166,22 @@ export interface RewardState {
   isBoss: boolean;
 }
 
+/** What an encounter changed, for the result screen. */
+export interface EventGot {
+  quartz?: number;
+  hp?: number;
+  max?: number;
+  /** card and app ids */
+  up?: string;
+  card?: string;
+  lost?: string;
+  app?: string;
+}
+
 export interface EventState {
   id: string;
-  resolved?: string; // result text
+  resolved?: string; // the reply
+  got?: EventGot;
 }
 
 export type RunPhase = 'route' | 'cave' | 'reward' | 'shop' | 'event' | 'spring' | 'over' | 'victory';

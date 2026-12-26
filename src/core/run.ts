@@ -623,8 +623,22 @@ export function resolveEvent(run: RunState, choice: number): string | null {
   const r = rngOf(run);
   const api = eventApi(run, r);
   if (ch.can && !ch.can(api)) return null;
+  const was = { quartz: run.quartz, hp: run.hp, max: run.maxHp, kit: run.kit.map((c) => ({ ...c })), apps: [...run.apps], lv: { ...run.appLv } };
   const text = ch.run(api);
   run.event.resolved = text;
+  const max = run.maxHp - was.max;
+  const hp = run.hp - was.hp;
+  const old = new Map(was.kit.map((c) => [c.uid, c]));
+  run.event.got = {
+    quartz: run.quartz - was.quartz || undefined,
+    max: max || undefined,
+    // a change of maximum already says what happened to HP
+    hp: max ? undefined : hp || undefined,
+    up: run.kit.find((c) => c.up && old.has(c.uid) && !old.get(c.uid)!.up)?.id,
+    card: run.kit.find((c) => !old.has(c.uid))?.id,
+    lost: was.kit.find((c) => !run.kit.some((k) => k.uid === c.uid))?.id,
+    app: run.apps.find((id) => !was.apps.includes(id) || run.appLv?.[id] !== was.lv[id]),
+  };
   commit(run, r);
   if (run.hp <= 0) run.phase = 'over';
   return text;

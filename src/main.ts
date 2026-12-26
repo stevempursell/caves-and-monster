@@ -4,7 +4,8 @@ import { nativeBoot } from './platform/platform';
 import { clearIconCache } from './render/icons';
 import { TitleScreen, IntroScreen, SetupScreen, SettingsScreen, ArchiveScreen, ScoresScreen } from './ui/screens/menus';
 import { CaveScreen } from './ui/screens/cave';
-import { RouteScreen, RewardScreen, ShopScreen, EventScreen, SpringScreen, OverScreen, VictoryScreen, PaywallScreen } from './ui/screens/runscreens';
+import { RouteScreen } from './ui/screens/route';
+import { RewardScreen, ShopScreen, EventScreen, SpringScreen, OverScreen, VictoryScreen, PaywallScreen } from './ui/screens/runscreens';
 
 async function main() {
   const root = document.getElementById('app')!;

@@ -168,6 +168,15 @@ async function playRun(page, tag, assisted, shot) {
     if (!seen.has(p)) { seen.add(p); await page.waitForTimeout(500); await shot(`${tag}-${p}`); }
     await closeLesson(page);
     if (p === 'route') {
+      if (await page.locator('.region').count()) {
+        const st = await page.evaluate(() => window.__app.run.stratum);
+        await shot(`${tag}-region-${st}`);
+        await page.locator('.region .btn').click();
+        await page.waitForSelector('.options .opt', { timeout: 3000 });
+        if (await page.locator('.region').count()) fail(`${tag}: the region title came back`);
+      }
+      const warden = await page.locator('.door.boss').count();
+      if (warden && !seen.has('warden')) { seen.add('warden'); await shot(`${tag}-warden`); }
       // prefer stops we have not seen yet, to cover every screen
       const kinds = await page.evaluate(() => window.__app.run.options.map((o) => o.kind));
       let i = kinds.findIndex((k) => (k === 'bazaar' && !seen.has('shop')) || (k !== 'cave' && k !== 'bazaar' && !seen.has(k)));
@@ -225,6 +234,7 @@ async function playRun(page, tag, assisted, shot) {
     } else if (p === 'event') {
       const choice = page.locator('.event-actions .btn.choice:not([disabled])');
       if (await choice.count()) { await choice.first().click(); await page.waitForTimeout(200); }
+      if (!(await page.locator('.says.answer p').count())) fail(`${tag}: an encounter gave no answer`);
       await page.locator('.event-actions .btn.primary').click();
     } else if (p === 'spring') {
       const choice = page.locator('.event-actions .btn.choice:not([disabled])');
@@ -277,6 +287,9 @@ for (const [name, dev] of DEVICES) {
   await page.locator('.setup > .btn.big').click();
   await page.waitForFunction(() => window.__app.run);
   console.log('  seed 1:', await page.evaluate(() => window.__app.run.seed));
+  await page.waitForSelector('.region');
+  await shot('region');
+  await page.locator('.region .btn').click();
   await page.locator('.options .opt').first().click();
   await page.waitForSelector('.cave-screen');
   await page.waitForTimeout(2300);

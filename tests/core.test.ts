@@ -15,6 +15,12 @@ import { STRATA } from '../src/core/content/strata';
 import type { CaveState } from '../src/core/types';
 import { botTurn, nextAction } from '../src/core/bot';
 import { playRun } from '../tools/sim';
+import { EVENTS } from '../src/core/content/events';
+import { QUIRKS } from '../src/core/content/strata';
+import { eventChoiceAvailable, resolveEvent } from '../src/core/run';
+import { NOTE, TWIST } from '../src/ui/screens/route';
+import { encounterSVG, hasScene } from '../src/render/encounters';
+import { regionSVG } from '../src/render/regions';
 
 const ctx = (apps: string[] = [], explorer = 'surveyor'): Ctx => ({ apps: new Set(apps), explorer, patch: 0 });
 
@@ -630,5 +636,71 @@ describe('bot', () => {
     cave.hp = cave.maxHp = 300;
     for (let t = 0; t < 60 && cave.phase === 'play'; t++) botTurn(run);
     expect(cave.phase).toBe('won');
+  });
+});
+
+describe('doors and encounters', () => {
+  const meet = (id: string, seed = 5) => {
+    const run = newRun(defaultProfile(), { seed, explorer: 'surveyor' });
+    Object.assign(run, { phase: 'event', event: { id }, quartz: 60, hp: 14 });
+    return run;
+  };
+
+  it('every twist, stop, region and warden has its sign and note', () => {
+    for (const q of Object.keys(QUIRKS)) expect(TWIST[q] && NOTE[q], q).toBeTruthy();
+    for (const k of ['bazaar', 'spring', 'event']) expect(NOTE[k], k).toBeTruthy();
+    for (const st of STRATA) {
+      if (st.id !== 'core') expect(NOTE[st.id] && NOTE[st.boss], st.id).toBeTruthy();
+      expect(st.line.length, st.id).toBeGreaterThan(10);
+      expect(regionSVG(st)).not.toMatch(/undefined|NaN/);
+    }
+    expect(NOTE.root).toBeTruthy();
+  });
+
+  it('every encounter is drawn, in both moods, and keeps its words short', () => {
+    for (const e of EVENTS) {
+      expect(hasScene(e.id), e.id).toBe(true);
+      for (const done of [false, true]) expect(encounterSVG(e.id, STRATA[0], done), e.id).not.toMatch(/undefined|NaN/);
+      expect(e.say.join(' ').length, e.id).toBeLessThan(90);
+    }
+  });
+
+  it('a choice does what its icons say', () => {
+    for (const e of EVENTS) e.choices.forEach((c, i) => {
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const run = meet(e.id, seed);
+        const where = `${e.id}/${c.label}`;
+        if (!eventChoiceAvailable(run, i)) continue;
+        const was = { q: run.quartz, hp: run.hp, max: run.maxHp, kit: run.kit.length };
+        expect(resolveEvent(run, i), where).toBeTruthy();
+        expect(run.event!.resolved, where).toBeTruthy();
+        const g = run.event!.got ?? {};
+        expect(g.quartz ?? 0, where).toBe(run.quartz - was.q);
+        // the HP that comes with a higher maximum is reported as the maximum
+        expect(g.hp ?? 0, where).toBe(run.hp - was.hp - Math.max(0, run.maxHp - was.max));
+        expect(g.max ?? 0, where).toBe(run.maxHp - was.max);
+        if (c.fx.some((f) => f.k === 'maybe')) continue;
+        const sum = (k: string) => c.fx.reduce((n, f) => n + (f.k === k && 'n' in f ? f.n : 0), 0);
+        expect(run.quartz - was.q, where).toBe(sum('quartz'));
+        expect(run.maxHp - was.max, where).toBe(sum('max'));
+        if (sum('max') >= 0 && !sum('max')) expect(run.hp - was.hp, where).toBe(Math.min(sum('hp'), was.max - was.hp));
+        expect(!!g.up, where).toBe(c.fx.some((f) => f.k === 'up'));
+        expect(!!g.lost, where).toBe(c.fx.some((f) => f.k === 'lose'));
+        expect(!!g.card, where).toBe(c.fx.some((f) => f.k === 'card'));
+        expect(!!g.app, where).toBe(c.fx.some((f) => f.k === 'app'));
+      }
+    });
+  });
+
+  it('a choice that costs quartz cannot be taken without it', () => {
+    for (const e of EVENTS) e.choices.forEach((c, i) => {
+      const cost = c.fx.reduce((n, f) => n + (f.k === 'quartz' && f.n < 0 ? -f.n : 0), 0);
+      if (!cost) return;
+      const run = meet(e.id);
+      run.quartz = cost - 1;
+      expect(eventChoiceAvailable(run, i), `${e.id}/${c.label}`).toBe(false);
+      run.quartz = cost;
+      expect(eventChoiceAvailable(run, i), `${e.id}/${c.label}`).toBe(true);
+    });
   });
 });

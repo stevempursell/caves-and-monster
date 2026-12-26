@@ -214,10 +214,11 @@ export function replaceAppModal(run: RunState, incoming: string, onPick: (idx: n
   ), { cls: 'tall' });
 }
 
-export function runHeader(app: App, opts: { menu?: () => void } = {}) {
+/** `bare`: without the row of apps, for screens that are mostly picture. */
+export function runHeader(app: App, opts: { menu?: () => void; bare?: boolean } = {}) {
   const run = app.run!;
-  const strip = appStrip(run);
-  strip.prepend(h('small', { class: 'muted' }, 'APPS'));
+  const strip = opts.bare ? null : appStrip(run);
+  strip?.prepend(h('small', { class: 'muted' }, 'APPS'));
   return h('div', { class: 'hud-wrap' },
     h('div', { class: 'hud' },
       h('button', { class: 'icon-btn', 'aria-label': 'Menu', onTap: opts.menu ?? (() => pauseMenu(app)) }, h('span', { class: 'burger' })),
@@ -228,17 +229,8 @@ export function runHeader(app: App, opts: { menu?: () => void } = {}) {
   );
 }
 
-export function stratumBanner(run: RunState) {
-  const si = run.stratum === CORE ? CORE : stratumIndex(run);
-  const st = STRATA[si];
-  const steps = plan(run);
-  const dots = h('div', { class: 'steps' }, steps.map((k, i) => h('i', { class: `${k} ${i < run.step ? 'done' : i === run.step ? 'now' : ''}` })));
-  const label = run.stratum > CORE ? `Endless ${run.stratum - CORE}` : `Stratum ${['I', 'II', 'III', 'IV', 'V'][run.stratum]}`;
-  return h('div', { class: 'banner' },
-    h('div', { class: 'banner-top' }, h('span', { class: 'depth' }, `${label} · ${st.depth}`), dots),
-    h('h2', null, st.name),
-  );
-}
+/** How far through the region you are; the round one is the warden. */
+export const stepDots = (run: RunState) => h('div', { class: 'steps' }, plan(run).map((k, i) => h('i', { class: `${k} ${i < run.step ? 'done' : i === run.step ? 'now' : ''}` })));
 
 export function pauseMenu(app: App) {
   const run = app.run;

@@ -206,6 +206,13 @@ for (let guard = 0; guard < 300 && !timeUp(); guard++) {
   }
   if (recording && marks.at(-1)?.[1] !== p) marks.push([clock().toFixed(1), p]);
   if (p === 'route') {
+    if (await page.locator('.region').count()) {
+      await page.waitForTimeout(700);
+      await shot('region', 5);
+      await pause(1200);
+      await page.locator('.region .btn').click();
+      await page.waitForSelector('.options .opt');
+    }
     await pause(1200);
     await page.waitForTimeout(350);
     const kinds = await page.evaluate(() => window.__app.run.options.map((o) => o.kind));
@@ -215,6 +222,8 @@ for (let guard = 0; guard < 300 && !timeUp(); guard++) {
     let i = recording && bazaar >= 0 && !marks.some((m) => m[1] === 'shop') ? bazaar : VIDEO ? kinds.findIndex((k) => k === 'cave' || k === 'boss') : kinds.findIndex((k) => k !== 'cave' && k !== 'boss' && !counts[k === 'bazaar' ? 'shop' : k === 'inter' ? 'event' : k]);
     if (i < 0) i = 0;
     await page.locator('.options .opt').nth(i).click();
+    // the doors take a moment to slide open
+    await page.waitForFunction(() => window.__app.run?.phase !== 'route', null, { timeout: 5000 });
   } else if (p === 'cave') {
     await page.waitForSelector('.cave-screen');
     await playCave();

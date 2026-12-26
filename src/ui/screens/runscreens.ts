@@ -1,77 +1,20 @@
 import type { App, Screen } from '../app';
-import type { CaveOption } from '../../core/types';
-import { partnerHeld } from '../../core/content/cards';
-import { chooseOption, takeRewardCard, takeRewardApp, advance, shopBuy, shopReroll, shopRemove, shopUpgrade, shopMeal, MEAL_HEAL, leaveNode, springRest, SPRING_HEAL, springUpgrade, springFuse, shopFuse, fuseCost, fusionsIn, appLevel, canLevel, resolveEvent, eventChoiceAvailable, currentStep, continueEndless, runScore, CORE, stratumIndex } from '../../core/run';
-import { QUIRKS, STRATA } from '../../core/content/strata';
-import { CREATURES } from '../../core/content/creatures';
-import { EVENT_BY_ID } from '../../core/content/events';
+import type { EventGot } from '../../core/types';
+import { CARDS, partnerHeld } from '../../core/content/cards';
+import { APPS } from '../../core/content/apps';
+import { takeRewardCard, takeRewardApp, advance, shopBuy, shopReroll, shopRemove, shopUpgrade, shopMeal, MEAL_HEAL, leaveNode, springRest, SPRING_HEAL, springUpgrade, springFuse, shopFuse, fuseCost, fusionsIn, appLevel, canLevel, resolveEvent, eventChoiceAvailable, continueEndless, runScore, CORE, stratumIndex } from '../../core/run';
+import { STRATA } from '../../core/content/strata';
+import { EVENT_BY_ID, type Fx } from '../../core/content/events';
 import { iconURL } from '../../render/icons';
+import { encounterSVG } from '../../render/encounters';
+import { TOKEN, type Token } from '../../render/tokens';
 import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
 import { EDITION, FREE_STRATA, hasFullGame, store } from '../../platform/store';
 import { h, btn, toast, sleep } from '../dom';
-import { runHeader, stratumBanner, cardCard, appCard, kitModal, fuseModal, replaceAppModal, lesson, Q } from '../common';
+import { runHeader, cardCard, appCard, kitModal, fuseModal, replaceAppModal, lesson, Q } from '../common';
 
 const simple = (fn: (app: App, root: HTMLElement) => void) => (app: App): Screen => ({ mount: (root) => fn(app, root) });
-
-function nodeArt(kind: string) {
-  const glyph: Record<string, string> = { bazaar: '⛺', event: '💬', spring: '♨' };
-  return h('div', { class: `node-art ${kind}` }, glyph[kind] ?? '?');
-}
-
-export const RouteScreen = simple((app, root) => {
-  const run = app.run!;
-  // paywall at the gate between the free strata and the rest
-  if (EDITION === 'freemium' && run.stratum >= FREE_STRATA && !hasFullGame(app.profile.full) && !run.daily) {
-    app.go('paywall');
-    return;
-  }
-  const step = currentStep(run);
-  const opts = h('div', { class: 'options' });
-  run.options.forEach((o, i) => {
-    let card: HTMLElement;
-    if (o.kind === 'cave') {
-      const d = o as CaveOption;
-      const boss = step === 'boss' ? CREATURES[run.stratum === CORE ? 'root' : STRATA[stratumIndex(run)].boss] : null;
-      const q = d.quirk ? QUIRKS[d.quirk] : null;
-      card = h('div', { class: `opt cave-opt ${boss ? 'boss' : ''}` },
-        boss ? h('div', { class: 'outage' }, 'WARDEN') : h('div', { class: 'kicker' }, 'Cave'),
-        boss
-          ? h('div', { class: 'opt-boss' }, h('img', { src: iconURL('mob', boss.id, 128), alt: '' }), h('div', null, h('h3', null, d.name), h('small', null, `${boss.hp} HP`)))
-          : h('h3', null, d.name),
-        boss ? h('p', null, boss.text) : q ? h('p', null, h('b', null, q.name), ' · ', q.text) : h('p', { class: 'muted' }, 'Nothing unusual. Probably.'),
-        h('div', { class: 'opt-meta' },
-          h('span', null, boss ? 'The only way on' : d.bonusQuartz > 0 ? h('span', null, 'Bonus ', h('b', null, `${Q}${d.bonusQuartz}`)) : ''),
-          h('span', { class: `rwd r-${d.rewardTier}` }, d.rewardKind === 'app' || boss ? 'App reward' : `${d.rewardTier} card`),
-        ),
-      );
-    } else {
-      const meta: Record<string, [string, string]> = {
-        bazaar: ['The Bazaar', 'Buy cards and apps. Drop or upgrade a card. Eat something hot.'],
-        event: ['Someone in the tunnel', 'One of the Mohofolk wants a word. It may cost you. It may not.'],
-        spring: ['Warm Spring', `Rest (heal ${SPRING_HEAL}) or sharpen a card.`],
-      };
-      card = h('div', { class: `opt node ${o.kind}` }, nodeArt(o.kind), h('div', null, h('h3', null, meta[o.kind][0]), h('p', null, meta[o.kind][1])));
-    }
-    card.addEventListener('pointerup', () => {
-      audio.unlock();
-      audio.sfx('select');
-      haptic.light();
-      chooseOption(run, i);
-      app.saveRunNow();
-      app.goRun();
-    });
-    opts.appendChild(card);
-  });
-  const st = STRATA[run.stratum === CORE ? CORE : stratumIndex(run)];
-  root.appendChild(h('div', { class: 'page route' },
-    runHeader(app),
-    stratumBanner(run),
-    run.step === 0 ? h('p', { class: 'blurb' }, st.blurb) : null,
-    h('p', { class: 'prompt' }, step === 'boss' ? 'Something stands between you and the next stratum.' : step === 'cave' ? 'Choose a way down.' : 'Choose a stop.'),
-    opts,
-  ));
-});
 
 export const RewardScreen = simple((app, root) => {
   const run = app.run!;
@@ -192,64 +135,115 @@ export const ShopScreen = simple((app, root) => {
   if (fusionsIn(run).length) lesson(app, 'fuse');
 });
 
+/** A drawn scene behind, the character's words over it, and the choices along the bottom. */
+function scenePage(app: App, o: { scene: string; title: string; who: string; done: boolean; say: string[]; silent?: boolean; got?: HTMLElement | null; actions: (HTMLElement | null)[] }) {
+  const run = app.run!;
+  const st = STRATA[run.stratum === CORE ? CORE : stratumIndex(run)];
+  return [
+    h('div', { class: 'scene', html: encounterSVG(o.scene, st, o.done) }),
+    runHeader(app, { bare: true }),
+    h('div', { class: 'scene-title' }, h('h2', null, o.title), h('small', null, o.who)),
+    h('div', { class: `says ${o.silent ? 'silent' : ''} ${o.done ? 'answer' : ''}` }, o.say.map((t) => h('p', { class: t.length < 11 ? 'short' : '' }, t))),
+    o.got ?? null,
+    h('div', { class: 'event-actions' }, o.actions),
+  ].filter((x): x is HTMLElement => !!x);
+}
+
+const signed = (n: number, unit = '') => `${n > 0 ? '+' : '−'}${unit}${Math.abs(n)}`;
+/** One cost or gain, as it stands on a choice. */
+function fxEl(f: Fx) {
+  const pic = (t: Token, caption: string) => h('span', { class: 'fx-pic' }, h('i', { html: TOKEN[t] }), h('small', null, caption));
+  switch (f.k) {
+    case 'quartz': return h('b', { class: f.n < 0 ? 'neg' : 'q' }, signed(f.n, Q));
+    case 'hp': return h('b', { class: `${f.n < 0 ? 'neg' : 'pos'} life` }, signed(f.n), h('i', { html: TOKEN.heart }));
+    case 'max': return h('b', { class: `${f.n < 0 ? 'neg' : 'pos'} life` }, signed(f.n), h('i', { html: TOKEN.heart }), h('small', null, 'max'));
+    case 'up': return pic('up', 'upgrade');
+    case 'lose': return pic('lose', 'lose a card');
+    case 'card': return pic('uncommon', f.t ?? 'new card');
+    case 'app': return pic('app', f.t ?? 'new app');
+    default: return h('span', { class: 'fx-pic' }, h('i', { html: TOKEN.maybe }));
+  }
+}
+const isCost = (f: Fx) => f.k === 'lose' || ('n' in f && f.n < 0);
+function choiceBtn(label: string, fx: Fx[], onTap: () => void, off = false, why = 'free') {
+  const costs = fx.filter(isCost), gains = fx.filter((f) => !isCost(f));
+  return btn([
+    h('span', { class: 'choice-label' }, label),
+    h('span', { class: 'fx' }, fx.length ? [costs.map(fxEl), costs.length && gains.length ? h('em', null, '→') : null, gains.map(fxEl)] : h('small', null, why)),
+  ], onTap, 'choice wide', off);
+}
+
+/** What just changed: big numbers, and the real face of any card or app. */
+function gotEl(g: EventGot | undefined) {
+  if (!g) return null;
+  const nums = [
+    g.quartz ? h('b', { class: g.quartz < 0 ? 'neg' : 'q' }, signed(g.quartz, Q)) : null,
+    g.hp ? h('b', { class: g.hp < 0 ? 'neg' : 'pos' }, `${signed(g.hp)} HP`) : null,
+    g.max ? h('b', { class: g.max < 0 ? 'neg' : 'pos' }, `${signed(g.max)} max HP`) : null,
+  ];
+  const face = (kind: 'card' | 'app', id: string, label: string, cls = '') => h('div', { class: `got-card ${cls}` }, h('small', null, label), h('img', { src: iconURL(kind, id, 128), alt: '' }), h('b', null, kind === 'card' ? CARDS[id].name : APPS[id].name));
+  const faces = [
+    g.lost ? face('card', g.lost, 'Lost', 'lost') : null,
+    g.up ? face('card', g.up, 'Upgraded', 'up') : null,
+    g.card ? face('card', g.card, 'New card') : null,
+    g.app ? face('app', g.app, 'New app') : null,
+  ];
+  if (![...nums, ...faces].some(Boolean)) return null;
+  return h('div', { class: 'got' }, nums, faces.some(Boolean) ? h('div', { class: 'got-cards' }, faces) : null);
+}
+
 export const EventScreen = simple((app, root) => {
   const run = app.run!;
   const def = EVENT_BY_ID[run.event!.id];
-  const page = h('div', { class: 'page event' });
+  const page = h('div', { class: 'encounter' });
   root.appendChild(page);
   const render = () => {
-    page.innerHTML = '';
-    const post = h('div', { class: 'post' },
-      h('div', { class: 'post-head' }, h('span', { class: 'avatar' }, def.who[0].toUpperCase()), h('div', null, h('b', null, def.who), h('small', null, def.where))),
-      h('h3', null, def.title),
-      h('p', null, def.body),
-    );
     const res = run.event!.resolved;
-    const actions = h('div', { class: 'event-actions' });
-    if (res) {
-      post.appendChild(h('div', { class: 'reply' }, h('p', null, res)));
-      actions.appendChild(btn('Continue', () => {
-        if (run.phase === 'over') { app.finishRun(); app.goRun(); return; }
-        leaveNode(run); app.saveRunNow(); app.goRun();
-      }, 'primary wide'));
-    } else {
-      def.choices.forEach((c, i) => {
-        const ok = eventChoiceAvailable(run, i);
-        actions.appendChild(btn(h('span', null, c.label, c.hint ? h('small', null, c.hint) : null), () => {
-          if (resolveEvent(run, i)) { audio.sfx('select'); app.saveRunNow(); render(); }
-        }, 'choice wide', !ok));
-      });
-    }
-    page.append(runHeader(app), h('div', { class: 'board-logo' }, 'ENCOUNTER'), post, actions);
+    page.replaceChildren(...scenePage(app, {
+      scene: def.id, title: def.title, who: def.who, done: !!res, silent: def.silent,
+      say: res ? [res] : def.say,
+      got: res ? gotEl(run.event!.got) : null,
+      actions: res
+        ? [btn('Continue', () => {
+          if (run.phase === 'over') { app.finishRun(); app.goRun(); return; }
+          leaveNode(run); app.saveRunNow(); app.goRun();
+        }, 'primary wide')]
+        : def.choices.map((c, i) => choiceBtn(c.label, c.fx, () => {
+          if (!resolveEvent(run, i)) return;
+          const g = run.event!.got ?? {};
+          audio.sfx((g.hp ?? 0) < 0 || g.lost ? 'invalid' : g.app || g.card || g.up || (g.quartz ?? 0) > 0 ? 'clear' : 'select');
+          app.saveRunNow();
+          render();
+        }, !eventChoiceAvailable(run, i))),
+    }));
   };
   render();
 });
 
 export const SpringScreen = simple((app, root) => {
   const run = app.run!;
-  const page = h('div', { class: 'page spring' });
+  const page = h('div', { class: 'encounter spring' });
   root.appendChild(page);
+  let did: string | null = null;
   const render = () => {
-    page.innerHTML = '';
     const full = run.hp >= run.maxHp;
-    page.append(
-      runHeader(app),
-      h('div', { class: 'spring-art' }, '♨'),
-      h('h2', null, 'Warm Spring'),
-      h('p', { class: 'muted' }, 'Geothermal water, faintly fizzing. The Mohofolk say it fixes everything. They say that about most things.'),
-      run.springDone
-        ? btn('Continue', () => { leaveNode(run); app.saveRunNow(); app.goRun(); }, 'primary wide')
-        : h('div', { class: 'event-actions' },
-          btn(h('span', null, 'Soak', h('small', null, full ? 'You are in one piece already' : `Heal ${Math.min(SPRING_HEAL, run.maxHp - run.hp)} HP`)), () => { springRest(run); audio.sfx('clear'); app.saveRunNow(); render(); }, 'choice wide', full),
-          btn(h('span', null, 'Sharpen', h('small', null, 'Upgrade a card for free')), () => {
-            kitModal(run.kit, { title: 'Upgrade which card?', filter: (c) => !c.up, pick: (uid) => { springUpgrade(run, uid); audio.sfx('clear'); app.saveRunNow(); render(); } });
-          }, 'choice wide', run.kit.every((c) => c.up)),
-          btn(h('span', null, 'Fuse', h('small', null, fusionsIn(run).length ? 'Melt two matching cards into one, for free' : 'You have no matching pair')), () => {
-            fuseModal(app, 'Two cards become one.', (into) => { const ok = springFuse(run, into); if (ok) { app.saveRunNow(); render(); } return ok; });
-          }, 'choice wide', !fusionsIn(run).length),
-          btn('Move on', () => { leaveNode(run); app.saveRunNow(); app.goRun(); }, 'ghost wide'),
-        ),
-    );
+    const leave = () => { leaveNode(run); app.saveRunNow(); app.goRun(); };
+    page.replaceChildren(...scenePage(app, {
+      scene: 'spring', title: 'Warm Spring', who: 'One thing each, please', done: !!run.springDone,
+      say: run.springDone ? [did ?? 'Better?'] : ['Come in, come in.', 'It fixes everything. We say that about most things.'],
+      actions: run.springDone
+        ? [btn('Continue', leave, 'primary wide')]
+        : [
+          choiceBtn('Soak', [{ k: 'hp', n: Math.min(SPRING_HEAL, run.maxHp - run.hp) || SPRING_HEAL }], () => { springRest(run); did = 'There. Good as new. Newer, even.'; audio.sfx('clear'); app.saveRunNow(); render(); }, full),
+          choiceBtn('Sharpen a card', [{ k: 'up' }], () => {
+            kitModal(run.kit, { title: 'Upgrade which card?', filter: (c) => !c.up, pick: (uid) => { springUpgrade(run, uid); did = 'Hot water and patience. That’s all it ever is.'; audio.sfx('clear'); app.saveRunNow(); render(); } });
+          }, run.kit.every((c) => c.up)),
+          choiceBtn('Fuse two cards', [], () => {
+            fuseModal(app, 'Two cards become one.', (into) => { const ok = springFuse(run, into); if (ok) { did = 'Two went in. We don’t ask.'; app.saveRunNow(); render(); } return ok; });
+          }, !fusionsIn(run).length, fusionsIn(run).length ? 'free' : 'no matching pair'),
+          btn('Move on', leave, 'ghost wide'),
+        ],
+    }));
   };
   render();
   if (fusionsIn(run).length) lesson(app, 'fuse');
