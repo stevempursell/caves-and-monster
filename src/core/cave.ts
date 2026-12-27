@@ -12,7 +12,7 @@ export interface CaveEvent {
   t:
     | 'move' | 'reveal' | 'wake' | 'pickup' | 'relay' | 'hit' | 'kill' | 'hurt' | 'block' | 'heal' | 'draw'
     | 'stun' | 'push' | 'poison' | 'docile' | 'deploy' | 'expire' | 'mobmove' | 'mobattack' | 'spawn' | 'dig'
-    | 'beam' | 'aim' | 'photo' | 'backup' | 'light' | 'gain' | 'drain' | 'won' | 'dead' | 'lore' | 'text' | 'dark' | 'cleared';
+    | 'beam' | 'aim' | 'photo' | 'backup' | 'light' | 'gain' | 'drain' | 'won' | 'dead' | 'lore' | 'text' | 'dark' | 'cleared' | 'hat';
   cell?: number;
   to?: number;
   n?: number;
@@ -120,8 +120,8 @@ export function visionRadius(cave: CaveState, ctx: Ctx): number {
   return 2 + lvl(ctx, 'torch');
 }
 
-function enterCost(cave: CaveState, ctx: Ctx, cell: number): number {
-  return cave.cells[cell].moss && ctx.explorer !== 'surveyor' ? 2 : 1;
+function enterCost(cave: CaveState, cell: number): number {
+  return cave.cells[cell].moss ? 2 : 1;
 }
 
 export interface Reach {
@@ -147,7 +147,7 @@ export function reachable(cave: CaveState, ctx: Ctx, budget = cave.steps): Reach
       best.set(w.cell, w);
       for (const v of neighbors4(cave, w.cell)) {
         if (!free(cave, v) || !cave.cells[v].seen) continue;
-        const steps = k + enterCost(cave, ctx, v);
+        const steps = k + enterCost(cave, v);
         if (steps > budget) continue;
         const n: Way = { cell: v, steps, hurt: w.hurt + darkStep(cave, ctx, v), from: w };
         const o = at[steps].get(v);
@@ -344,6 +344,12 @@ export function hurt(cave: CaveState, ctx: Ctx, dmg: number, ev: CaveEvent[], o:
     cave.block -= b;
     dmg -= b;
     if (b) ev.push({ t: 'block', n: b });
+    // whatever Block did not stop
+    if (dmg > 0 && cave.hat) {
+      cave.hat = false;
+      ev.push({ t: 'hat', n: dmg });
+      dmg = 0;
+    }
   }
   if (dmg > 0) {
     cave.hp -= dmg;
@@ -476,7 +482,7 @@ export function tapCell(cave: CaveState, ctx: Ctx, rng: Rng, cell: number): ActR
     const path = reachable(cave, ctx).path.get(cell)!;
     const walked: number[] = [];
     for (const c of path) {
-      cave.steps -= enterCost(cave, ctx, c);
+      cave.steps -= enterCost(cave, c);
       cave.pos = c;
       cave.stepsTaken++;
       walked.push(c);
@@ -1178,7 +1184,7 @@ export interface CaveOpts {
 
 export function createCave(o: CaveOpts, rng: Rng, ctx: Ctx): CaveState {
   const g = o.gen;
-  let light = o.boss === 'root' ? 18 : o.boss ? 14 : 10;
+  let light = o.boss === 'root' ? 18 : o.boss ? 14 : 8;
   light += at(ctx, 'autobright', [1, 2, 4]);
   if (o.quirk === 'dark') light -= 3;
   if (ctx.patch >= 4) light -= 1;
@@ -1194,6 +1200,7 @@ export function createCave(o: CaveOpts, rng: Rng, ctx: Ctx): CaveState {
     hand: [], draw: o.noShuffle ? [...o.kit] : rng.shuffle(o.kit.map((c) => ({ ...c }))), discard: [], exhausted: [],
     boost: 0, nextEnergy: 0, nextDraw: 0, hitThisTurn: false, techThisTurn: 0, kills: 0, stepsTaken: 0,
     nextUid: 1000, phase: 'play', found: 0, lore: [],
+    ...(ctx.explorer === 'surveyor' ? { hat: true } : {}),
   };
   for (const m of g.mobs) cave.mobs.push(makeMob(cave, ctx, m.id, m.cell));
   const ev: CaveEvent[] = [];
@@ -1223,7 +1230,7 @@ function routes(cave: CaveState, ctx: Ctx) {
     const at = best.get(u)!;
     for (const v of neighbors4(cave, u)) {
       if (!free(cave, v) || !cave.cells[v].seen) continue;
-      const c = enterCost(cave, ctx, v);
+      const c = enterCost(cave, v);
       if (c > cave.maxSteps) continue;
       const n = c <= at.left ? { turns: at.turns, left: at.left - c } : { turns: at.turns + 1, left: cave.maxSteps - c };
       if (best.has(v) && !better(n, best.get(v)!)) continue;

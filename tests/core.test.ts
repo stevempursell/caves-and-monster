@@ -639,6 +639,74 @@ describe('bot', () => {
   });
 });
 
+describe('Hard Hat', () => {
+  const start = (explorer: string, quirk?: string) => createCave({ name: 'x', stratum: 0, depth: 0, quirk, gen: generateCave({ stratum: 0, seed: 4 }), kit: [], hp: 20, maxHp: 20 } as never, new Rng(1), ctx([], explorer));
+  const bitten = (block = 0) => {
+    const cave = room([]);
+    cave.hat = true;
+    cave.block = block;
+    cave.mobs.push(makeMob(cave, ctx(), 'grub', cave.pos + 1, true));
+    return cave;
+  };
+
+  it('is new in every cave, and only Dana has one', () => {
+    expect(start('surveyor').hat).toBe(true);
+    expect(start('forager').hat).toBeUndefined();
+  });
+  it('takes the first hit whole, says so beforehand, and not the second', () => {
+    const cave = bitten();
+    expect(forecast(cave, ctx()).damage).toBe(0);
+    expect(cave.hat).toBe(true);
+    const res = endTurn(cave, ctx(), new Rng(1));
+    expect(res.events.some((e) => e.t === 'hat')).toBe(true);
+    expect([cave.hp, cave.hat]).toEqual([20, false]);
+    const next = forecast(cave, ctx()).damage;
+    expect(next).toBeGreaterThan(0);
+    endTurn(cave, ctx(), new Rng(1));
+    expect(cave.hp).toBe(20 - next);
+  });
+  it('is not spent on a hit that Block stops, nor on the dark', () => {
+    const cave = bitten(99);
+    endTurn(cave, ctx(), new Rng(1));
+    expect([cave.hp, cave.hat]).toEqual([20, true]);
+    const dark = room([]);
+    dark.hat = true;
+    dark.darkTurns = 9;
+    endTurn(dark, ctx(), new Rng(1));
+    expect(dark.hp).toBeLessThan(20);
+    expect(dark.hat).toBe(true);
+  });
+  it('the bot leaves a dark cave rather than chase an ambusher it cannot reach', () => {
+    // two long walks in this cave wake a lurker behind a wall just as the lamp dies
+    const run = newRun({ ...defaultProfile(), tutorialDone: true }, { explorer: 'surveyor', seed: 538472595 });
+    chooseOption(run, 0);
+    const cave = run.cave!, c = ctx();
+    cave.hp = cave.maxHp = 900;
+    let walks = 0;
+    for (let k = 0; k < 400 && cave.phase === 'play' && cave.turn < 25; k++) {
+      const a = nextAction(run)!;
+      const far = a.kind === 'end' && walks < 2 ? [...travelMap(cave, c).keys()].pop() : undefined;
+      if (far !== undefined) {
+        walks++;
+        while (cave.phase === 'play' && cave.pos !== far && !cave.mobs.some((m) => m.awake)) {
+          const leg = travelLeg(cave, c, far);
+          if (leg < 0) break;
+          if (leg !== cave.pos) runTap(run, leg);
+          else runEndTurn(run);
+        }
+      } else if (a.kind === 'end') runEndTurn(run);
+      else if (a.kind === 'tap') runTap(run, a.cell);
+      else if (a.kind === 'play') runPlay(run, a.i, a.target);
+      else runDescend(run);
+    }
+    expect(cave.phase).toBe('won');
+  });
+  it('a normal cave starts with 8 Light', () => {
+    expect(start('surveyor').light).toBe(8);
+    expect(start('surveyor', 'dark').light).toBe(5);
+  });
+});
+
 describe('doors and encounters', () => {
   const meet = (id: string, seed = 5) => {
     const run = newRun(defaultProfile(), { seed, explorer: 'surveyor' });

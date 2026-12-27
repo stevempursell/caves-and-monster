@@ -117,6 +117,8 @@ export interface CaveState {
   lore: string[];
   /** set when Cloud Backup saved you in this cave */
   backupUsed?: boolean;
+  /** Dana's Hard Hat: true until it takes a hit, false once cracked, absent for everyone else */
+  hat?: boolean;
 }
 
 export type StepKind = 'cave' | 'inter' | 'bazaar' | 'boss';

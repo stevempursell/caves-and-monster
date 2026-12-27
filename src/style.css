@@ -63,6 +63,7 @@ small { font-size: 11.5px; color: var(--muted); }
 .hp i { width: 12px; height: 12px; align-self: center; background: #ff5c7a; clip-path: path('M6 11 L1.2 6.2 A2.9 2.9 0 0 1 6 2.4 A2.9 2.9 0 0 1 10.8 6.2 Z'); }
 .hp small { color: #b8798a; font-size: 11px; }
 .hp.low { color: var(--bad); animation: pulse 1s infinite; }
+.hat { display: inline-flex; padding: 6px; margin: -6px; } .hat img { width: 26px; height: 26px; margin: -2px; } .hat.cracked { opacity: 0.85; }
 .hp .blk { color: #9ad1ff; font-size: 12px; margin-left: 3px; }
 .app-strip { display: flex; gap: 5px; justify-content: center; }
 .chip { width: 34px; height: 34px; border-radius: 8px; }

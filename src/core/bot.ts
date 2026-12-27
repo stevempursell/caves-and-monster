@@ -255,7 +255,9 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
       if (cave.steps === 0 && attackers.length && playIf(run, 'hustle')) continue;
       // nothing in reach: close the distance (through unexplored ground if need be)
       let cornered = false;
-      if (cave.steps > 0 && attackers.length && forecast(cave, ctx).damage === 0) {
+      // the dark hurts wherever we stand in it, so it is no reason to stay put
+      const bitten = () => { const f = forecast(cave, ctx); return f.damage > f.dark; };
+      if (cave.steps > 0 && attackers.length && !bitten()) {
         cornered = true; // set aside below if we do manage to close in
         const d = distances(cave, cave.pos);
         let best = -1, bd = Infinity;
@@ -264,12 +266,14 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
           const md = Math.min(...foes.map((m) => manhattan(cave, m.cell, cell)));
           if (md < here && md + dd * 0.2 < bd) { bd = md + dd * 0.2; best = cell; }
         }
-        if (best >= 0 && stepToward(run, best)) continue;
+        // once the lamp is out, leave rather than chase, if there is a way to leave
+        const flee = cave.darkTurns > 0 && !cave.boss;
+        if (best >= 0 && !flee && stepToward(run, best)) continue;
       }
       // a foe we cannot get at and that cannot hurt us is not worth dying in the dark for
       const d = distances(cave, cave.pos);
       const walledOff = foes.every((m) => !neighbors4(cave, m.cell).some((v) => d.has(v)));
-      if (!(walledOff || cornered) || forecast(cave, ctx).damage > 0 || cave.steps === 0) break;
+      if (!(walledOff || cornered) || bitten() || cave.steps === 0) break;
     }
     // nobody about: explore
     const g = goal(run);

@@ -65,6 +65,10 @@ const HINTS: Hint[] = [
     mark: (s) => s.cave.mobs.filter((m) => m.awake).map((m) => m.cell),
   },
   {
+    id: 'hat', tip: 'hat', when: (s) => s.cave.hat === false,
+    text: 'Your Hard Hat took that hit, so it cost you no HP. It is cracked now, and the next hit will hurt. You get a new one in every cave.',
+  },
+  {
     id: 'exit', when: (s) => s.cave.exit >= 0 && s.cave.cells[s.cave.exit].seen,
     text: 'That is the way down. Stand on it and tap Descend. Or look around first: caches and data packets are worth Quartz, and HP does not come back between caves.',
     mark: (s) => [s.cave.exit],
@@ -235,8 +239,16 @@ export class CaveScreen implements Screen {
         h('b', null, cave.name),
         boss ? h('small', { class: 'bad' }, `${boss.hp}/${boss.maxHp} HP`) : h('small', null, q ? q.name : STRATA[Math.min(cave.stratum, CORE)].name),
       ),
-      h('div', { class: 'hud-mid' }, hpPill(this.shownHp, cave.maxHp, cave.block), h('span', { class: 'quartz' }, `${Q}${this.run.quartz}`, cave.found ? h('small', null, `+${cave.found}`) : null)),
+      h('div', { class: 'hud-mid' }, hpPill(this.shownHp, cave.maxHp, cave.block), this.hatEl(), h('span', { class: 'quartz' }, `${Q}${this.run.quartz}`, cave.found ? h('small', null, `+${cave.found}`) : null)),
     );
+  }
+
+  /** Dana's hat: whole, or cracked until the next cave. */
+  private hatEl() {
+    const hat = this.cave.hat;
+    if (hat === undefined) return null;
+    return h('span', { class: `hat ${hat ? '' : 'cracked'}`, role: 'button', 'aria-label': hat ? 'Hard Hat ready' : 'Hard Hat cracked', onTap: () => this.say(hat ? 'Hard Hat: the first hit in this cave does no damage. Block is used up first.' : 'Your Hard Hat is cracked. You get a new one in the next cave.') },
+      h('img', { src: iconURL('thing', hat ? 'hat' : 'hatcracked', 48), alt: '' }));
   }
 
   renderStatus() {
@@ -505,7 +517,7 @@ export class CaveScreen implements Screen {
         h('b', null, d.name), `${m.hp}/${m.maxHp} HP`, m.poison > 0 ? ` · Poison ${m.poison}` : '', '. ', d.text, ' ', h('em', null, intent), ' ', more,
       ));
     }
-    if (cell === cave.pos) return this.renderInfo(h('span', null, h('b', null, 'You.'), `${cave.hp}/${cave.maxHp} HP`, cave.block ? `, ${cave.block} Block until your next turn` : '', '.'));
+    if (cell === cave.pos) return this.renderInfo(h('span', null, h('b', null, 'You.'), `${cave.hp}/${cave.maxHp} HP`, cave.block ? `, ${cave.block} Block until your next turn` : '', cave.hat ? '. Hard Hat ready' : '', '.'));
     const r = relayAt(cave, cell);
     if (r) return this.renderInfo(h('span', null, h('b', null, 'Relay'), r.on ? 'Humming. It fills the open cave around it with signal.' : 'Dark. Stand next to it and tap it to switch it on (1 Step).'));
     const dp = deployAt(cave, cell);
@@ -726,6 +738,15 @@ export class CaveScreen implements Screen {
           haptic.warning();
           this.renderTop();
           await wait(220);
+          break;
+        case 'hat':
+          b.float(cave.pos, 'HARD HAT!', '#ffc35a', 17, 1.4);
+          b.burst(cave.pos, '#ffc35a', 14, 70);
+          b.doShake(3);
+          audio.sfx('junk');
+          haptic.light();
+          this.renderTop();
+          await wait(260);
           break;
         case 'block':
           b.float(cave.pos, `blocked ${e.n ?? 0}`, '#9ad1ff', 12, 0.9);

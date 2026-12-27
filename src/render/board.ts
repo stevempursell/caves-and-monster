@@ -593,7 +593,7 @@ export class BoardView {
       c.beginPath(); c.arc(px, py, cs * 1.5, 0, Math.PI * 2); c.fill();
       c.globalCompositeOperation = 'source-over';
       const bob = this.reduceMotion ? 0 : Math.sin(t * 2.2) * cs * 0.02;
-      drawThing(c, 'explorer', px, py + bob, cs * 0.92, { color: this.explorerColor });
+      drawThing(c, 'explorer', px, py + bob, cs * 0.92, { color: this.explorerColor, on: cave.hat !== false });
       if (cave.block > 0) {
         const bx = px - cs * 0.32, by = py - cs * 0.3;
         c.fillStyle = '#8ab4ff';

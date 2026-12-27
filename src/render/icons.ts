@@ -473,6 +473,17 @@ const THING_DRAW: Record<string, (c: C, o: IconOpts) => void> = {
     c.beginPath(); c.arc(0, -12, 19, Math.PI, 0); c.lineTo(22, -8); c.lineTo(-22, -8); c.closePath(); fillStroke(c, col);
     glow(c, '#fff', 14, () => dot(c, 0, -22, 6, '#fffbe0'));
     dot(c, -6, -4, 2.5, INK); dot(c, 6, -4, 2.5, INK);
+    if (o.on === false) line(c, [13, -28, 8, -21, 14, -16, 9, -8], 3.5); // cracked hat
+  },
+  hat: (c) => {
+    c.beginPath(); c.arc(0, 12, 32, Math.PI, 0); c.closePath(); fillStroke(c, WARM);
+    rr(c, -44, 10, 88, 13, 6); fillStroke(c, WARM);
+    rr(c, -7, -26, 14, 36, 5); fillStroke(c, '#ffe0a0', 4);
+  },
+  hatcracked: (c) => {
+    c.beginPath(); c.arc(0, 12, 32, Math.PI, 0); c.closePath(); fillStroke(c, '#a8946a');
+    rr(c, -44, 10, 88, 13, 6); fillStroke(c, '#a8946a');
+    line(c, [6, -24, -6, -10, 8, -2, -4, 12, 6, 24], 7);
   },
   relay: (c, o) => {
     poly(c, [-18, 40, -12, -14, 12, -14, 18, 40]); fillStroke(c, '#5a5f70');
