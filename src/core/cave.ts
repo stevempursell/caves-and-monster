@@ -1218,28 +1218,37 @@ export function createCave(o: CaveOpts, rng: Rng, ctx: Ctx): CaveState {
 
 // ---------------------------------------------------------------- walking on across quiet turns
 
-/** Shortest routes over lit ground, in whole turns: turns to end first, then Steps used in the last one. */
-function routes(cave: CaveState, ctx: Ctx) {
-  const best = new Map<number, { turns: number; left: number }>([[cave.pos, { turns: 0, left: cave.steps }]]);
-  const prev = new Map<number, number>();
-  const better = (a: { turns: number; left: number }, b: { turns: number; left: number }) => a.turns < b.turns || (a.turns === b.turns && a.left > b.left);
-  const open = [cave.pos];
-  while (open.length) {
-    open.sort((a, b) => (better(best.get(a)!, best.get(b)!) ? -1 : 1));
-    const u = open.shift()!;
-    const at = best.get(u)!;
-    for (const v of neighbors4(cave, u)) {
-      if (!free(cave, v) || !cave.cells[v].seen) continue;
-      const c = enterCost(cave, v);
-      if (c > cave.maxSteps) continue;
-      const n = c <= at.left ? { turns: at.turns, left: at.left - c } : { turns: at.turns + 1, left: cave.maxSteps - c };
-      if (best.has(v) && !better(n, best.get(v)!)) continue;
-      best.set(v, n);
-      prev.set(v, u);
-      open.push(v);
+/** A cell, and the Steps still in hand on arriving there. */
+interface Stand { cell: number; left: number; turns: number; from?: Stand }
+
+/**
+ * The quickest way to every lit cell when walking on over several turns: fewest turns, then most Steps left over.
+ * A turn is never ended on a vent, so it may pay to stop short of one.
+ */
+function routes(cave: CaveState): Map<number, Stand> {
+  const best = new Map<number, Stand>();
+  const done = new Set<number>();
+  let now: Stand[] = [{ cell: cave.pos, left: cave.steps, turns: 0 }];
+  while (now.length) {
+    const next: Stand[] = [];
+    // within a turn, look at the ways with the most Steps left first
+    for (let left = Math.max(...now.map((s) => s.left)); left >= 0; left--) {
+      for (let k = 0; k < now.length; k++) {
+        const s = now[k];
+        const key = s.cell * 64 + s.left;
+        if (s.left !== left || done.has(key)) continue;
+        done.add(key);
+        if (!best.has(s.cell)) best.set(s.cell, s);
+        for (const v of neighbors4(cave, s.cell)) {
+          const c = enterCost(cave, v);
+          if (c <= left && free(cave, v) && cave.cells[v].seen) now.push({ cell: v, left: left - c, turns: s.turns, from: s });
+        }
+        if (cave.cells[s.cell].t !== 'vent') next.push({ cell: s.cell, left: cave.maxSteps, turns: s.turns + 1, from: s });
+      }
     }
+    now = next.filter((s) => !done.has(s.cell * 64 + s.left));
   }
-  return { best, prev };
+  return best;
 }
 
 /** Nothing is awake, and ending the turn right here would cost no HP. */
@@ -1255,23 +1264,15 @@ export function travelMap(cave: CaveState, ctx: Ctx): Map<number, number> {
   const out = new Map<number, number>();
   if (cave.phase !== 'play' || cave.darkTurns > 0 || cave.mobs.some((m) => m.awake)) return out;
   if (cave.steps === 0 && !quietTurn(cave, ctx)) return out;
-  for (const [cell, r] of routes(cave, ctx).best) if (r.turns > 0 && r.turns < cave.light) out.set(cell, r.turns);
+  for (const [cell, r] of routes(cave)) if (r.turns > 0 && r.turns < cave.light) out.set(cell, r.turns);
   return out;
 }
 
 /** Where to walk with the Steps left this turn on the way to `target`: the current cell if the turn must end first, -1 if there is no way. */
-export function travelLeg(cave: CaveState, ctx: Ctx, target: number): number {
-  const { best, prev } = routes(cave, ctx);
-  if (!best.has(target)) return -1;
-  const path: number[] = [];
-  for (let c = target; c !== cave.pos; c = prev.get(c)!) path.unshift(c);
-  let leg = cave.pos;
-  for (const c of path) {
-    if (best.get(c)!.turns > 0) break;
-    // never rest on a vent on the way past it
-    if (c === target || cave.cells[c].t !== 'vent') leg = c;
-  }
-  return leg;
+export function travelLeg(cave: CaveState, target: number): number {
+  let s = routes(cave).get(target);
+  while (s && s.turns > 0) s = s.from;
+  return s ? s.cell : -1;
 }
 
 /** True when the only thing left to do is end the turn. */

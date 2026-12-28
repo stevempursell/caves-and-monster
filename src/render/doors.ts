@@ -2,6 +2,14 @@
 // made to look like the lower half of the same frame.
 import { INK, S3, S5, DEFS, crystal, esc, glow, mushroom, text } from './svg';
 
+/** How much of its colour a door keeps. Doors are scenery: the words on and under them are what gets read. */
+const DOOR = 0.33;
+/** Turns every colour in a drawing down towards the dark. */
+const quiet = (svg: string, k = DOOR) => svg.replace(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi, (_, x: string) => {
+  const v = x.length === 3 ? [...x].map((c) => c + c) : x.match(/../g)!;
+  return '#' + v.map((c, i) => Math.round([12, 10, 18][i] * (1 - k) + parseInt(c, 16) * k).toString(16).padStart(2, '0')).join('');
+});
+
 export interface DoorLook {
   frame: string;
   leaf: string;
@@ -41,11 +49,14 @@ export interface DoorOpts {
 export const doorLook = (o: { kind: string; region: string; quirk?: string }): DoorLook =>
   o.kind === 'bazaar' ? BAZAAR : o.kind === 'spring' ? SPRING : o.kind === 'event' ? CALLER : o.quirk === 'unlit' ? DEAD : REGION[o.region];
 
+/** The colour of the frame as drawn, for the details panel to match. */
+export const doorFrame = (o: { kind: string; region: string; quirk?: string }): string => quiet(doorLook(o).frame);
+
 /** Drawing units above the frame, for the router. */
 export const DOOR_TOP = 72;
 export const DOOR_W = 180;
 
-const router = (y: number, on: boolean, strong: boolean) => `<g transform="translate(0,${y})"><path d="M-24-8L-32-40M24-8L32-40" stroke="${INK}" stroke-width="10" stroke-linecap="round"/><path d="M-24-8L-32-40M24-8L32-40" stroke="#6b647e" stroke-width="4.5" stroke-linecap="round"/><rect x="-38" y="-14" width="76" height="24" rx="8" fill="${on ? '#e9e4f2' : '#6b647e'}" ${S5}/>${[-20, -7, 6].map((q, i) => `<circle cx="${q}" cy="-2" r="3.5" fill="${on ? ['#7dff7a', '#7dff7a', '#3df5ff'][i] : i ? '#2a2438' : '#ff5a5a'}"/>`).join('')}${on ? `<g class="wifi">${(strong ? [14, 25, 36] : [14, 25]).map((q) => `<path d="M${-q} ${-30 - q * 0.55}A${q * 1.25} ${q * 1.25} 0 0 1 ${q} ${-30 - q * 0.55}" stroke="#3df5ff" stroke-width="5" fill="none" stroke-linecap="round"/>`).join('')}<circle cy="-29" r="4.5" fill="#3df5ff"/></g>` : ''}</g>`;
+const router = (y: number, on: boolean, strong: boolean) => `<g transform="translate(0,${y})"><path d="M-24-8L-32-40M24-8L32-40" stroke="${INK}" stroke-width="10" stroke-linecap="round"/><path d="M-24-8L-32-40M24-8L32-40" stroke="#6b647e" stroke-width="4.5" stroke-linecap="round"/><rect x="-38" y="-14" width="76" height="24" rx="8" fill="${on ? '#8f889e' : '#6b647e'}" ${S5}/>${[-20, -7, 6].map((q, i) => `<circle cx="${q}" cy="-2" r="3.5" fill="${on ? ['#7dff7a', '#7dff7a', '#3df5ff'][i] : i ? '#2a2438' : '#ff5a5a'}"/>`).join('')}${on ? `<g class="wifi">${(strong ? [11, 20, 29] : [11, 20]).map((q) => `<path d="M${-q} ${-30 - q * 0.55}A${q * 1.25} ${q * 1.25} 0 0 1 ${q} ${-30 - q * 0.55}" stroke="#3df5ff" stroke-width="5" fill="none" stroke-linecap="round"/>`).join('')}<circle cy="-29" r="4.5" fill="#3df5ff"/></g>` : ''}</g>`;
 
 function sign(y: number, lines: string[], col: string, on: boolean, half = 68): string {
   const long = Math.max(...lines.map((l) => l.length));
@@ -55,18 +66,16 @@ function sign(y: number, lines: string[], col: string, on: boolean, half = 68): 
   return `<g transform="translate(0,${y})" class="sign"><rect x="${-half}" y="-28" width="${half * 2}" height="56" rx="9" fill="${on ? '#1c1128' : '#15111e'}" ${S5}/><rect x="${-half + 6}" y="-22" width="${half * 2 - 12}" height="44" rx="5" fill="none" stroke="${on ? col : '#3a3348'}" stroke-width="2.5" opacity=".85"/>${on ? `<g filter="url(#g-blur)" opacity=".8">${t(col)}</g>` : ''}${t(on ? '#fff6e0' : '#8b83a3')}</g>`;
 }
 
-const signalBars = [4, 7, 10, 13].map((h, i) => `<rect x="${-7.5 + i * 4}" y="${-5 - h}" width="3" height="${h}" fill="#3df5ff"/>`).join('');
-const keypad = (x: number, y: number, on: boolean) => `<g transform="translate(${x},${y})"><rect x="-15" y="-27" width="30" height="54" rx="7" fill="#1b1728" ${S5}/><rect x="-9" y="-20" width="18" height="17" rx="3" fill="${on ? '#0f3a4a' : '#2a0f16'}"/>${on ? signalBars : '<path d="M-5-16l10 9M5-16l-10 9" stroke="#ff6a6a" stroke-width="3" stroke-linecap="round"/>'}${[0, 1, 2, 3, 4, 5].map((i) => `<circle cx="${-6 + (i % 3) * 6}" cy="${6 + Math.floor(i / 3) * 8}" r="2" fill="${on ? '#cfc8e0' : '#5a5270'}"/>`).join('')}</g>`;
-/** Hangs on the keypad of a sealed shaft. */
+/** Holds a sealed shaft shut. */
 const padlock = (x: number, y: number) => `<g transform="translate(${x},${y})"><path d="M-9-4V-13A9 9 0 0 1 9-13V-4" fill="none" stroke="${INK}" stroke-width="11"/><path d="M-9-4V-13A9 9 0 0 1 9-13V-4" fill="none" stroke="#d9d2e6" stroke-width="5"/><rect x="-16" y="-6" width="32" height="26" rx="6" fill="#ff5a5a" ${S5}/><circle cy="5" r="4" fill="${INK}"/><path d="M0 6V12" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/></g>`;
-/** The doorbell camera, with somebody far too close to it. */
-const doorbell = (x: number, y: number) => `<g transform="translate(${x},${y})"><rect x="-17" y="-30" width="34" height="58" rx="8" fill="#1b1728" ${S5}/><rect x="-11" y="-24" width="22" height="26" rx="4" fill="#294a3a"/><ellipse cx="0" cy="-7" rx="10" ry="11" fill="#8a6a90"/><circle cx="-4" cy="-11" r="3.6" fill="#fff"/><circle cx="5" cy="-11" r="3.6" fill="#fff"/><circle cx="-3" cy="-10" r="1.6" fill="${INK}"/><circle cx="6" cy="-10" r="1.6" fill="${INK}"/><circle cy="15" r="6" fill="#7dff7a" stroke="${INK}" stroke-width="2.5"/></g>`;
-
-export function sticky(x: number, y: number, lines: string[], rot: number, k = 1): string {
+export function sticky(x: number, y: number, lines: string[], rot: number, k = 1, [paper, fold, pen] = ['#ffe27a', '#c9a93f', '#33261a']): string {
   const w = Math.max(44, Math.max(...lines.map((l) => l.length)) * 3.55 + 9);
   const b = lines.length * 17 - 8;
-  return `<g transform="translate(${x},${y}) rotate(${rot}) scale(${k})"><path d="M${-w}-20H${w}V${b}L${w - 12} ${b + 12}H${-w}Z" fill="#ffe27a" ${S3}/><path d="M${w} ${b}H${w - 12}V${b + 12}Z" fill="#c9a93f" ${S3}/>${lines.map((t, i) => text(0, i * 17, t, 13, '#33261a', 'Rubik', 'font-style="italic" font-weight="500"')).join('')}</g>`;
+  return `<g transform="translate(${x},${y}) rotate(${rot}) scale(${k})"><path d="M${-w}-20H${w}V${b}L${w - 12} ${b + 12}H${-w}Z" fill="${paper}" ${S3}/><path d="M${w} ${b}H${w - 12}V${b + 12}Z" fill="${fold}" ${S3}/>${lines.map((t, i) => text(0, i * 17, t, 13, pen, 'Rubik', 'font-style="italic" font-weight="500"')).join('')}</g>`;
 }
+
+/** A note stuck to a door: a joke, so it sits back with the door. */
+const note = (x: number, y: number, lines: string[], rot: number, k = 1) => sticky(x, y, lines, rot, k, ['#4a4230', '#2e291f', '#cfc3a0']);
 
 const eyes = (x: number, y: number, k: number, c = '#ffd84a') => `<g transform="translate(${x},${y}) scale(${k})"><ellipse cx="-8" rx="6" ry="7.5" fill="${c}"/><ellipse cx="8" rx="6" ry="7.5" fill="${c}"/><ellipse cx="-7" rx="2" ry="5.5" fill="${INK}"/><ellipse cx="9" rx="2" ry="5.5" fill="${INK}"/></g>`;
 
@@ -125,14 +134,14 @@ export function doorSVG(o: DoorOpts): string {
   const on = o.quirk !== 'unlit';
   const dim = o.quirk === 'dark';
   const inner = H - y0;
-  const head = `${svgOpen(DOOR_W, H)}${on ? glow(0, H * 0.45, 88, o.kind === 'spring' ? 'cyan' : 'lamp', 0.8) : ''}${frame(W + 14, H, L.frame)}<rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="#08060d"/>`;
-  const top = sign(46, o.sign, L.sign, on) + router(-6, on, o.quirk === 'wired');
+  const head = `${svgOpen(DOOR_W, H)}${on ? glow(0, H * 0.45, 88, o.kind === 'spring' ? 'cyan' : 'lamp', 0.3) : ''}${quiet(frame(W + 14, H, L.frame))}<rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="#08060d"/>`;
+  const top = sign(46, o.sign, L.sign, on) + quiet(router(-6, on, o.quirk === 'wired'), 0.5);
   const clip = `<clipPath id="${o.id}"><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}"/></clipPath>`;
 
   if (o.kind === 'bazaar') {
     const shelf = y0 + Math.max(84, inner * 0.36), counter = H - 56;
     const goods = [[-56, '#ff8f7a'], [-26, '#7dff7a'], [3, '#c88aff'], [34, '#3df5ff'], [59, '#ff6ad5']] as [number, string][];
-    return `${head}${clip}<g clip-path="url(#${o.id})"><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="#ffcf7a"/><rect x="${-W}" y="${shelf + 20}" width="${W * 2}" height="${inner}" fill="#ffb95a"/>${goods.map(([x, c], i) => (i % 2 ? `<circle cx="${x}" cy="${shelf - 16}" r="11" fill="${c}" ${S3}/>` : `<rect x="${x - 10}" y="${shelf - 29}" width="20" height="25" rx="4" fill="${c}" ${S3}/>`)).join('')}<path d="M${-W} ${shelf}H${W}" stroke="${INK}" stroke-width="7"/>${inner > 250 ? sticky(0, shelf + 21, o.note, 5, 0.85) : ''}${gizmo(0, counter - 32)}</g><path d="M-78 ${counter}H78V${H}H-78Z" fill="${L.kick}" ${S5}/>${inner > 250 ? '' : sticky(0, counter + 30, o.note, -3, 0.85)}<g class="shutter"><path d="M-81 ${y0}H81V${y0 + 48}H-81Z" fill="#8a92a6" ${S5}/><path d="M-79 ${y0 + 12}H79M-79 ${y0 + 24}H79M-79 ${y0 + 36}H79" stroke="${INK}" stroke-width="2.5" opacity=".6"/></g>${top}${bulbs(y0)}</svg>`;
+    return `${head}${clip}${quiet(`<g clip-path="url(#${o.id})"><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="#ffcf7a"/><rect x="${-W}" y="${shelf + 20}" width="${W * 2}" height="${inner}" fill="#ffb95a"/>${goods.map(([x, c], i) => (i % 2 ? `<circle cx="${x}" cy="${shelf - 16}" r="11" fill="${c}" ${S3}/>` : `<rect x="${x - 10}" y="${shelf - 29}" width="20" height="25" rx="4" fill="${c}" ${S3}/>`)).join('')}<path d="M${-W} ${shelf}H${W}" stroke="${INK}" stroke-width="7"/>${gizmo(0, counter - 32)}</g><path d="M-78 ${counter}H78V${H}H-78Z" fill="${L.kick}" ${S5}/><g class="shutter"><path d="M-81 ${y0}H81V${y0 + 48}H-81Z" fill="#8a92a6" ${S5}/><path d="M-79 ${y0 + 12}H79M-79 ${y0 + 24}H79M-79 ${y0 + 36}H79" stroke="${INK}" stroke-width="2.5" opacity=".6"/></g>${bulbs(y0)}`)}${note(0, counter + 30, o.note, -3, 0.85)}${top}</svg>`;
   }
 
   const kickH = Math.min(74, inner * 0.26), wy = y0 + 24;
@@ -145,16 +154,16 @@ export function doorSVG(o: DoorOpts): string {
     const x = s < 0 ? -W - gap : gap;
     const px = s < 0 ? -40 : 14;
     const p = pane(reg, px + s * gap, wy, wh);
-    return `<g class="leaf ${s < 0 ? 'l' : 'r'}"><rect x="${x}" y="${y0}" width="${W}" height="${inner}" fill="${L.leaf}" ${S5}/>${leafTrim(on ? reg : '', x, y0, H, L.strip)}<rect x="${x}" y="${H - kickH}" width="${W}" height="${kickH}" fill="${L.kick}" ${S5} ${reg === 'ministry' ? 'fill-opacity=".55"' : ''}/><clipPath id="${o.id}${s < 0 ? 'l' : 'r'}">${p}</clipPath><g fill="${winC}">${p}</g><g clip-path="url(#${o.id}${s < 0 ? 'l' : 'r'})">${on ? behind(o.quirk, reg, wy, wh) : ''}</g><g fill="none" ${S5}>${p}</g>${reg === '' || reg === 'burrows' ? `<path d="M${px + s * gap + 7} ${wy + 22}v${wh * 0.3}" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".35"/>` : ''}</g>`;
+    return `<g class="leaf ${s < 0 ? 'l' : 'r'}"><rect x="${x}" y="${y0}" width="${W}" height="${inner}" fill="${L.leaf}" ${S5}/>${leafTrim(on ? reg : '', x, y0, H, L.strip)}<rect x="${x}" y="${H - kickH}" width="${W}" height="${kickH}" fill="${L.kick}" ${S5} ${reg === 'ministry' ? 'fill-opacity=".55"' : ''}/><clipPath id="${o.id}${s < 0 ? 'l' : 'r'}">${p}</clipPath><g fill="${winC}">${p}</g><g clip-path="url(#${o.id}${s < 0 ? 'l' : 'r'})">${on ? behind(o.quirk, reg, wy, wh) : ''}</g><g fill="none" ${S5}>${p}</g></g>`;
   };
   const someone = o.kind === 'event' ? `<rect x="-30" y="${y0}" width="60" height="${inner}" fill="#2a1f14"/>${glow(0, H - 120, 90)}<g transform="translate(0,${H - 96})"><path d="M-34 110V10Q-34-34 0-34Q34-34 34 10V110Z" fill="#17101c"/>${eyes(0, -4, 0.95)}</g>` : '';
   const strips = L.strip ? `<path d="M-80 ${y0 + 8}V${H - 10}M80 ${y0 + 8}V${H - 10}" stroke="${L.strip}" stroke-width="12" stroke-linecap="round" opacity=".25" filter="url(#g-blur)"/><path d="M-80 ${y0 + 8}V${H - 10}M80 ${y0 + 8}V${H - 10}" stroke="${L.strip}" stroke-width="4" stroke-linecap="round" ${dim ? 'opacity=".3"' : ''}/>` : '';
   const steam = o.kind === 'spring' ? [-68, 68].map((x) => `<path class="steam" d="M${x} -2q-12-18 0-34t0-30" stroke="#eaffff" stroke-width="9" fill="none" stroke-linecap="round" opacity=".5"/>`).join('') : '';
-  // clear of the keypad, even if that means lapping over the windows
-  const ny = Math.min(wy + wh + 30, H - 74 - o.note.length * 17);
-  const caller = o.kind === 'event';
+  // below the windows, and clear of a padlock
+  const ny = Math.min(wy + wh + 34, H - (o.quirk === 'gate' ? 84 : 24) - o.note.length * 17);
   const rot = ((o.seed % 7) - 3) || 3;
-  return `${head}${clip}<g clip-path="url(#${o.id})">${someone}${leaf(-1)}${leaf(1)}</g><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="none" ${S5}/>${reg === 'core' ? '' : strips}${steam}${trim(reg, H, !on)}${top}<g class="stuck">${o.kind === 'event' ? doorbell(50, H - 42) : keypad(51, H - 39, on)}${o.quirk === 'gate' ? padlock(51, H - 34) : ''}</g>${o.quirk === 'cramped' ? boulders(H) : ''}<g class="stuck">${caller ? sticky(-32, H - 34, o.note, -5, 0.88) : sticky(-2, ny, o.note, rot)}</g></svg>`;
+  const body = `<g clip-path="url(#${o.id})">${someone}${leaf(-1)}${leaf(1)}</g><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="none" ${S5}/>${reg === 'core' ? '' : strips}${steam}${trim(reg, H, !on)}${o.quirk === 'gate' ? `<g class="stuck">${padlock(0, H - 38)}</g>` : ''}${o.quirk === 'cramped' ? boulders(H) : ''}`;
+  return `${head}${clip}${quiet(body)}${top}<g class="stuck">${o.kind === 'event' ? note(0, H - 34, o.note, -4) : note(0, ny, o.note, rot)}</g></svg>`;
 }
 
 /** A warden's door is one huge door, and there is something behind it. `shadow` is a picture of the warden. */
@@ -164,11 +173,5 @@ export function wardenSVG(o: { region: string; sign: string; note: string[]; hei
   const pane = (s: number) => `<rect x="${s < 0 ? -ww - 12 : 12}" y="${wy}" width="${ww}" height="${wh}" rx="22"/>`;
   const big = Math.min(W * 1.75, wh * 1.35);
   const leaf = (s: -1 | 1) => `<g class="leaf ${s < 0 ? 'l' : 'r'}"><path fill-rule="evenodd" d="M${s < 0 ? -W : 0} ${y0}h${W}v${inner}h${-W}Z M${s < 0 ? -ww - 12 : 12} ${wy + 22}a22 22 0 0 1 22-22h${ww - 44}a22 22 0 0 1 22 22v${wh - 44}a22 22 0 0 1-22 22h${-(ww - 44)}a22 22 0 0 1-22-22Z" fill="${L.kick}" ${S5}/><rect x="${s < 0 ? -W : 0}" y="${H - kickH}" width="${W}" height="${kickH}" fill="${L.frame}" ${S5}/>${[0.12, 0.5, 0.88].map((q) => `<circle cx="${s * W * q}" cy="${H - kickH / 2}" r="5" fill="${L.strip}" opacity=".7" stroke="${INK}" stroke-width="3"/>`).join('')}</g>`;
-  return `${svgOpen(o.width, H)}<filter id="g-shade"><feColorMatrix values=".16 0 0 0 .03 0 .1 0 0 0 0 0 .14 0 .02 0 0 0 1 0"/></filter>${glow(0, H * 0.5, half, 'red')}${frame(half, H, L.frame)}<clipPath id="wd"><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}"/></clipPath><clipPath id="wp">${pane(-1)}${pane(1)}</clipPath><g clip-path="url(#wd)"><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="#5e1a1a"/>${glow(0, wy + wh * 0.5, W * 0.95, 'red')}${glow(0, wy + wh * 0.5, W * 0.7, 'lamp')}<g class="lurk"><image href="${esc(o.shadow)}" x="${-big / 2}" y="${wy + wh - big * 0.9}" width="${big}" height="${big}" filter="url(#g-shade)"/></g>${leaf(-1)}${leaf(1)}</g><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="none" ${S5}/><path d="M${-W - 7} ${y0 + 8}V${H - 10}M${W + 7} ${y0 + 8}V${H - 10}" stroke="#ff5a5a" stroke-width="12" stroke-linecap="round" opacity=".3" filter="url(#g-blur)"/><path d="M${-W - 7} ${y0 + 8}V${H - 10}M${W + 7} ${y0 + 8}V${H - 10}" stroke="#ff5a5a" stroke-width="4" stroke-linecap="round"/>${trim(o.region === 'ministry' || o.region === 'core' ? '' : o.region, H, false)}${sign(46, [o.sign], '#ff5a5a', true, Math.min(118, W - 20))}${router(-6, true, false)}<g class="stuck">${sticky(-W * 0.4, H - kickH - 6, o.note, -4)}</g></svg>`;
+  return `${svgOpen(o.width, H)}<filter id="g-shade"><feColorMatrix values=".16 0 0 0 .03 0 .1 0 0 0 0 0 .14 0 .02 0 0 0 1 0"/></filter>${glow(0, H * 0.5, half, 'red', 0.4)}${quiet(frame(half, H, L.frame))}<clipPath id="wd"><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}"/></clipPath><clipPath id="wp">${pane(-1)}${pane(1)}</clipPath><g clip-path="url(#wd)"><rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="#2c0d10"/>${glow(0, wy + wh * 0.5, W * 0.95, 'red', 0.55)}${glow(0, wy + wh * 0.5, W * 0.7, 'lamp', 0.5)}<g class="lurk"><image href="${esc(o.shadow)}" x="${-big / 2}" y="${wy + wh - big * 0.9}" width="${big}" height="${big}" filter="url(#g-shade)"/></g>${quiet(leaf(-1) + leaf(1))}</g>${quiet(`<rect x="${-W}" y="${y0}" width="${W * 2}" height="${inner}" fill="none" ${S5}/><path d="M${-W - 7} ${y0 + 8}V${H - 10}M${W + 7} ${y0 + 8}V${H - 10}" stroke="#ff5a5a" stroke-width="12" stroke-linecap="round" opacity=".3" filter="url(#g-blur)"/><path d="M${-W - 7} ${y0 + 8}V${H - 10}M${W + 7} ${y0 + 8}V${H - 10}" stroke="#ff5a5a" stroke-width="4" stroke-linecap="round"/>${trim(o.region === 'ministry' || o.region === 'core' ? '' : o.region, H, false)}`)}${sign(46, [o.sign], '#ff5a5a', true, Math.min(118, W - 20))}${quiet(router(-6, true, false), 0.5)}<g class="stuck">${note(-W * 0.4, H - kickH - 6, o.note, -4)}</g></svg>`;
 }
-
-/** The wall the doors are set in, and the floor in front of them. */
-export const cable = (x1: number, x2: number, y: number) => {
-  const d = `M${x1} ${y}C${x1 + 40} ${y - 44} ${x1 + 48} ${y + 8} ${(x1 + x2) / 2} ${y - 26}S${x2 - 34} ${y - 44} ${x2} ${y}`;
-  return `<path d="${d}" fill="none" stroke="${INK}" stroke-width="10" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#4d4660" stroke-width="4.5" stroke-linecap="round"/>`;
-};

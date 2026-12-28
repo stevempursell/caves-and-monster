@@ -668,7 +668,7 @@ export class CaveScreen implements Screen {
       const cave = this.cave, ctx = this.ctx;
       if (this.gone || this.ended || this.stopWalk || cave.phase !== 'play' || cave.pos === target) break;
       if (this.modalOpen() || (this.hint && this.hint !== hint) || this.run.lore.length > lore || cave.mobs.some((m) => m.awake)) break;
-      const leg = travelLeg(cave, ctx, target);
+      const leg = travelLeg(cave, target);
       if (leg < 0) break;
       if (leg !== cave.pos) await this.act(() => runTap(this.run, leg));
       else if (quietTurn(cave, ctx)) await this.act(() => runEndTurn(this.run), true);

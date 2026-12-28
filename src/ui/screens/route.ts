@@ -6,7 +6,7 @@ import { CREATURES } from '../../core/content/creatures';
 import { iconURL } from '../../render/icons';
 import { S5, rocks } from '../../render/svg';
 import { TOKEN, type Token } from '../../render/tokens';
-import { DOOR_TOP, DOOR_W, cable, doorLook, doorSVG, wardenSVG } from '../../render/doors';
+import { DOOR_TOP, DOOR_W, doorFrame, doorSVG, wardenSVG } from '../../render/doors';
 import { regionSVG } from '../../render/regions';
 import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
@@ -138,14 +138,14 @@ export const RouteScreen = (app: App): Screen => {
               h('div', { class: 'door-pair' }, rowEl({ icon: 'skull', tone: 'bad', label: 'WARDEN', text: `${boss.hp} HP` }), rowEl(win)),
               h('p', null, boss.text),
             ));
-          el.style.setProperty('--frame', doorLook({ kind: 'cave', region: st.id }).frame);
+          el.style.setProperty('--frame', doorFrame({ kind: 'cave', region: st.id }));
         } else {
           const list = rows(o);
           const quirk = o.kind === 'cave' ? (o as CaveOption).quirk : undefined;
           const name = o.kind === 'cave' ? (o as CaveOption).name : { bazaar: 'The Bazaar', spring: 'Warm Spring', event: 'Unknown Caller' }[o.kind];
           el = h('div', { class: `opt door ${o.kind}`, role: 'button', 'aria-label': `${name}. ${list.map((r) => `${r.label}: ${r.text} ${r.extra ?? ''}`).join('. ')}${quirk ? `. ${QUIRKS[quirk].text}` : ''}`, onTap: () => pick(i, el) },
             art, h('div', { class: 'door-panel' }, list.map(rowEl)));
-          el.style.setProperty('--frame', doorLook({ kind: o.kind, region: st.id, quirk }).frame);
+          el.style.setProperty('--frame', doorFrame({ kind: o.kind, region: st.id, quirk }));
         }
         opts.appendChild(el);
       });
@@ -181,9 +181,7 @@ export const RouteScreen = (app: App): Screen => {
         const box = page.getBoundingClientRect();
         const p0 = opts.querySelector('.door-panel')!.getBoundingClientRect();
         const floor = p0.top - box.top;
-        const tops = arts.map((a) => a.getBoundingClientRect());
-        const line = arts.length === 2 ? cable(tops[0].left - box.left + tops[0].width * 0.66, tops[1].left - box.left + tops[1].width * 0.34, tops[0].top - box.top + (DOOR_TOP - 8) * (tops[0].width / DOOR_W)) : '';
-        wall.innerHTML = `<svg viewBox="0 0 ${w} ${H}" aria-hidden="true">${rocks(w, floor + 30, 7 + run.stratum * 13 + run.step, st.pal)}<path d="M0 ${floor}H${w}V${H}H0Z" fill="${st.pal.floor}"/><path d="M0 ${floor}H${w}" ${S5}/>${line}</svg>`;
+        wall.innerHTML = `<svg viewBox="0 0 ${w} ${H}" aria-hidden="true">${rocks(w, floor + 30, 7 + run.stratum * 13 + run.step, st.pal)}<path d="M0 ${floor}H${w}V${H}H0Z" fill="${st.pal.floor}"/><path d="M0 ${floor}H${w}" ${S5}/></svg>`;
       };
       draw();
       watch = new ResizeObserver(() => { if (!picked) draw(); });

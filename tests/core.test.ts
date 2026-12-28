@@ -562,6 +562,18 @@ describe('families and fusion', () => {
 });
 
 describe('walking on across quiet turns', () => {
+  it('a long walk plans around a vent it would have to rest on', () => {
+    const cave = room([]);
+    // a corridor along one row, with a vent exactly where the first turn would end
+    cave.cells.forEach((c, k) => { c.seen = true; c.t = Math.floor(k / cave.w) === 4 ? 'floor' : 'rock'; });
+    const row = 4 * cave.w;
+    Object.assign(cave, { pos: row, steps: 3, maxSteps: 3, light: 9 });
+    cave.cells[row + 3].t = 'vent';
+    // six cells is two full turns, but stopping one short of the vent makes it three
+    expect(travelMap(cave, ctx()).get(row + 5)).toBe(1);
+    expect(travelMap(cave, ctx()).get(row + 6)).toBe(2);
+    expect(travelLeg(cave, row + 6)).toBe(row + 2);
+  });
   it('offers far cells with their price in Light, and arrives in exactly that many turns', () => {
     const cave = room(['brace']);
     const far = 1 * 7 + 3; // six cells up, three Steps a turn
@@ -569,7 +581,7 @@ describe('walking on across quiet turns', () => {
     expect(travelMap(cave, ctx()).get(far)).toBe(1);
     const light = cave.light, hp = cave.hp;
     for (let k = 0; k < 10 && cave.pos !== far; k++) {
-      const leg = travelLeg(cave, ctx(), far);
+      const leg = travelLeg(cave, far);
       if (leg !== cave.pos) expect(tapCell(cave, ctx(), new Rng(1), leg).ok).toBe(true);
       else { expect(quietTurn(cave, ctx())).toBe(true); endTurn(cave, ctx(), new Rng(1)); }
     }
@@ -591,7 +603,7 @@ describe('walking on across quiet turns', () => {
     const cave = room(['brace']);
     for (let x = 1; x < 6; x++) if (x !== 3) cave.cells[4 * 7 + x].t = 'rock';
     cave.cells[4 * 7 + 3].t = 'vent'; // the third Step of the only way north
-    const leg = travelLeg(cave, ctx(), 1 * 7 + 3);
+    const leg = travelLeg(cave, 1 * 7 + 3);
     expect(leg).toBe(5 * 7 + 3);
   });
   it('knows when only End Turn is left', () => {
@@ -689,7 +701,7 @@ describe('Hard Hat', () => {
       if (far !== undefined) {
         walks++;
         while (cave.phase === 'play' && cave.pos !== far && !cave.mobs.some((m) => m.awake)) {
-          const leg = travelLeg(cave, c, far);
+          const leg = travelLeg(cave, far);
           if (leg < 0) break;
           if (leg !== cave.pos) runTap(run, leg);
           else runEndTurn(run);

@@ -400,7 +400,7 @@ small { font-size: 11.5px; color: var(--muted); }
 .route, .encounter { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; padding: calc(var(--sat) + 10px) calc(var(--sar) + 14px) calc(var(--sab) + 14px) calc(var(--sal) + 14px); }
 .route-wall, .scene { position: absolute; inset: 0; pointer-events: none; }
 .route-wall svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.route-wall::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #08070ee0 0, #08070e40 26%, #08070e10 70%, #08070ee0 82%); }
+.route-wall::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #08070ee8 0, #08070ea0 26%, #08070ea0 70%, #08070ee8 82%); }
 .route > .hud-wrap, .encounter > .hud-wrap { position: relative; z-index: 3; }
 .route .hud-mid, .encounter .hud-mid { background: #0a0710b0; border-radius: 12px; padding: 8px 12px; }
 .route .icon-btn, .encounter .icon-btn { background: #0a0710b0; }

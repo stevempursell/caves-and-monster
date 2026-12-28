@@ -266,9 +266,13 @@ export function botTurn(run: RunState, actor: Actor = direct(run)) {
           const md = Math.min(...foes.map((m) => manhattan(cave, m.cell, cell)));
           if (md < here && md + dd * 0.2 < bd) { bd = md + dd * 0.2; best = cell; }
         }
-        // once the lamp is out, leave rather than chase, if there is a way to leave
-        const flee = cave.darkTurns > 0 && !cave.boss;
-        if (best >= 0 && !flee && stepToward(run, best)) continue;
+        if (cave.darkTurns > 0) {
+          // the lamp is out: no more sidling up to a wall with a creature behind it. Leave; or, since a warden
+          // has to be beaten, go to it by a way that is known to be open, and look for one if there is none
+          best = -1; bd = Infinity;
+          if (cave.boss) for (const m of foes) for (const v of neighbors4(cave, m.cell)) { const dd = d.get(v); if (dd && dd < bd) { bd = dd; best = v; } }
+        }
+        if (best >= 0 && stepToward(run, best)) continue;
       }
       // a foe we cannot get at and that cannot hurt us is not worth dying in the dark for
       const d = distances(cave, cave.pos);
