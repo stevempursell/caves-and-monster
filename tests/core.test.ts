@@ -562,6 +562,21 @@ describe('families and fusion', () => {
 });
 
 describe('walking on across quiet turns', () => {
+  it('the Bloom stands in the open, and no single gap leads to it', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const g = generateCave({ stratum: 1, seed: seed * 7919, boss: 'bloom' });
+      const at = g.mobs.find((m) => m.id === 'bloom')!.cell;
+      const open = (i: number) => g.cells[i].t === 'floor' && !g.relays.some((r) => r.cell === i);
+      for (const d of [-8, -7, -6, -1, 1, 6, 7, 8]) expect(open(at + d)).toBe(true);
+      expect(manhattan(g, at, g.start)).toBeGreaterThan(3); // out of its reach when you climb in
+      for (let gap = 0; gap < g.cells.length; gap++) {
+        if (gap === at || gap === g.start || !open(gap)) continue;
+        const seen = new Set([g.start]);
+        for (const u of seen) for (const v of neighbors4(g, u)) if (v !== gap && open(v)) seen.add(v);
+        expect(seen.has(at)).toBe(true);
+      }
+    }
+  });
   it('the Bloom cannot lash you through rock', () => {
     const cave = room([]);
     cave.hat = false; // or Dana would shrug the lash off
