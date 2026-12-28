@@ -987,8 +987,8 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
         break;
       case 'bloom':
         m.cd++;
-        if (manhattan(cave, m.cell, cave.pos) <= def.range) bite(cave, ctx, m, m.atk, ev, false);
-        if (m.cd % 2 === 0) spawnBeside(cave, ctx, m, 'sporeling', ev);
+        if (manhattan(cave, m.cell, cave.pos) <= def.range && lineOfSight(cave, m.cell, cave.pos)) bite(cave, ctx, m, m.atk, ev, false);
+        if (m.cd % 3 === 0) spawnBeside(cave, ctx, m, 'sporeling', ev);
         break;
       case 'auditor': {
         const phase = m.cd % 4;

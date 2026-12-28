@@ -562,6 +562,15 @@ describe('families and fusion', () => {
 });
 
 describe('walking on across quiet turns', () => {
+  it('the Bloom cannot lash you through rock', () => {
+    const cave = room([]);
+    cave.hat = false; // or Dana would shrug the lash off
+    cave.pos = 4 * cave.w + 1;
+    cave.mobs.push(makeMob(cave, ctx(), 'bloom', cave.pos + 3, true));
+    expect(forecast(cave, ctx()).damage).toBe(3);
+    cave.cells[cave.pos + 1].t = 'rock';
+    expect(forecast(cave, ctx()).damage).toBe(0);
+  });
   it('a long walk plans around a vent it would have to rest on', () => {
     const cave = room([]);
     // a corridor along one row, with a vent exactly where the first turn would end
