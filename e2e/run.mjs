@@ -201,14 +201,22 @@ async function playRun(page, tag, assisted, shot) {
       }
       await page.locator('.choices .btn.primary').click();
     } else if (p === 'shop') {
-      const buy = page.locator('.shop-grid .card:not(.sold):not(.poor)');
+      const fits = () => page.evaluate(() => { const q = document.querySelector('.page.shop'); return q.scrollHeight - q.clientHeight; });
+      const over = await fits();
+      if (over > 0) fail(`the Bazaar scrolls by ${over}`);
+      const buy = page.locator('.shelf .on-shelf:not(.sold):not(.poor)');
       if (await buy.count()) {
+        const had = await page.evaluate(() => window.__app.run.quartz);
         await buy.first().click();
+        await page.waitForTimeout(120);
+        if ((await page.evaluate(() => window.__app.run.quartz)) !== had) fail('looking at something in the Bazaar bought it');
+        const go = page.locator('.looking .btn.buy:not([disabled])');
+        if (await go.count()) await go.click();
         await page.waitForTimeout(200);
         const replace = page.locator('.modal-back.in .card');
         if (await replace.count()) await replace.first().click();
       }
-      const fuse = page.locator('.shop > .btn.fuse:not([disabled])');
+      const fuse = page.locator('.services .btn.fuse:not([disabled])');
       if (await fuse.count()) {
         const n = await page.evaluate(() => window.__app.run.kit.length);
         await fuse.click();

@@ -141,7 +141,7 @@ export function cardRange(id: string, up?: boolean): number {
   return (up && c.upRange !== undefined ? c.upRange : c.range) ?? 0;
 }
 export function cardText(id: string, up?: boolean): string {
-  return CARDS[id].text.replace(/\{v\}/g, String(cardV(id, up))).replace(/\{r\}/g, String(cardRange(id, up)));
+  return CARDS[id].text.replace(/\{v\}/g, String(cardV(id, up))).replace(/\{r\}/g, String(cardRange(id, up))).replace('Bars+0', 'Bars');
 }
 
 export const RARITY_PRICE: Record<Rarity, number> = { starter: 14, common: 18, uncommon: 28, rare: 42, fused: 60 };

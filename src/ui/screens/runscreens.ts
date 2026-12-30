@@ -1,18 +1,18 @@
 import type { App, Screen } from '../app';
-import type { EventGot } from '../../core/types';
-import { CARDS, partnerHeld } from '../../core/content/cards';
-import { APPS } from '../../core/content/apps';
+import type { EventGot, ShopItem } from '../../core/types';
+import { CARDS, FAMILIES, cardCost, cardText, partnerHeld, partnersOf } from '../../core/content/cards';
+import { APPS, appText } from '../../core/content/apps';
 import { takeRewardCard, takeRewardApp, advance, shopBuy, shopReroll, shopRemove, shopUpgrade, shopMeal, MEAL_HEAL, leaveNode, springRest, SPRING_HEAL, springUpgrade, springFuse, shopFuse, fuseCost, fusionsIn, appLevel, canLevel, resolveEvent, eventChoiceAvailable, continueEndless, runScore, CORE, stratumIndex } from '../../core/run';
 import { STRATA } from '../../core/content/strata';
 import { EVENT_BY_ID, type Fx } from '../../core/content/events';
-import { iconURL } from '../../render/icons';
+import { famURL, iconURL } from '../../render/icons';
 import { encounterSVG } from '../../render/encounters';
 import { TOKEN, type Token } from '../../render/tokens';
 import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
 import { EDITION, FREE_STRATA, hasFullGame, store } from '../../platform/store';
 import { h, btn, toast, sleep } from '../dom';
-import { runHeader, cardCard, appCard, kitModal, fuseModal, replaceAppModal, lesson, Q } from '../common';
+import { runHeader, cardCard, appCard, cardTag, costPips, famStyle, fuseIcon, kitModal, fuseModal, replaceAppModal, lesson, Q } from '../common';
 
 const simple = (fn: (app: App, root: HTMLElement) => void) => (app: App): Screen => ({ mount: (root) => fn(app, root) });
 
@@ -84,49 +84,80 @@ export const RewardScreen = simple((app, root) => {
   })();
 });
 
+/** The shelf holds small cards, as in your hand. The one you tap is explained below it, with the button that buys it. */
 export const ShopScreen = simple((app, root) => {
   const run = app.run!;
   const page = h('div', { class: 'page shop' });
   root.appendChild(page);
+  let sel = Math.max(0, run.shop!.items.findIndex((it) => !it.sold));
+  const service = (label: string, sub: string, cls: string, off: boolean, onTap: () => void) => btn(h('span', null, label, h('small', null, sub)), onTap, cls, off);
+
+  const shelfItem = (it: ShopItem, i: number) => {
+    const card = it.kind === 'card';
+    const d = card ? CARDS[it.id] : APPS[it.id];
+    const state = it.sold ? 'sold' : run.quartz < it.price ? 'poor' : '';
+    return h('div', { class: `hcard on-shelf ${it.kind} ${state} ${i === sel ? 'sel' : ''}`, style: famStyle(d.fam), role: 'button', 'aria-label': `${d.name}, ${it.sold ? 'bought' : `${it.price} Quartz`}`, onTap: () => { sel = i; audio.sfx('tap'); render(); } },
+      d.fam ? h('img', { class: 'fam', src: famURL(d.fam), alt: FAMILIES[d.fam].name }) : null,
+      card ? h('div', { class: 'card-cost' }, costPips(cardCost(it.id, false))) : null,
+      card && !it.sold && partnerHeld(it.id, run.kit) ? fuseIcon(it.id, run.kit) : null,
+      h('img', { class: 'pic', src: iconURL(it.kind, it.id, 128), alt: '' }),
+      h('div', { class: 'hname' }, d.name),
+      h('b', { class: 'card-price' }, it.sold ? '✓' : `${Q}${it.price}`),
+    );
+  };
+
+  /** What the chosen thing does, and the button that buys it. */
+  const looking = () => {
+    const i = sel, it = run.shop!.items[i];
+    if (!it) return h('div', { class: 'looking' });
+    const card = it.kind === 'card';
+    const d = card ? CARDS[it.id] : APPS[it.id];
+    const level = card ? 0 : appLevel(run, it.id) + (it.sold ? 0 : 1);
+    const maxed = !card && !it.sold && run.apps.includes(it.id) && !canLevel(run, it.id);
+    const swap = !card && !run.apps.includes(it.id) && run.apps.length >= run.appSlots;
+    const short = it.price - run.quartz;
+    const partner = card && !it.sold ? partnerHeld(it.id, run.kit) : undefined;
+    const buy = (idx?: number) => { if (shopBuy(run, i, idx)) { audio.sfx('buy'); haptic.light(); app.saveRun(); render(); } };
+    return h('div', { class: 'looking', style: famStyle(d.fam) },
+      h('div', { class: 'looking-at' },
+        h('img', { src: iconURL(it.kind, it.id, 192), alt: '' }),
+        h('div', null,
+          h('b', { class: 'card-name' }, d.name),
+          h('div', { class: 'card-tag' }, card ? cardTag(it.id) : `Passive · ${d.rarity} app${level > 1 ? ` · level ${level}` : ''}`),
+          h('p', null, card ? cardText(it.id) : appText(it.id, level)),
+          partner ? h('div', { class: 'card-fuse' }, `Fuses with your ${CARDS[partner].name}`)
+            : card && !it.sold && partnersOf(it.id).length ? h('div', { class: 'card-fuse later' }, `Pairs with ${partnersOf(it.id).map((x) => CARDS[x.with].name).join(' or ')}`) : null,
+        ),
+      ),
+      btn(it.sold ? 'Yours now' : maxed ? 'Already at its highest level' : short > 0 ? `You need ${Q}${short} more` : `${swap ? 'Swap in' : level > 1 ? 'Level up' : 'Buy'} · ${Q}${it.price}`,
+        () => { if (swap) replaceAppModal(run, it.id, buy); else buy(); }, 'buy wide', !!it.sold || maxed || short > 0),
+    );
+  };
+
   const render = () => {
     const s = run.shop!;
-    page.innerHTML = '';
-    const items = h('div', { class: 'card-grid shop-grid' });
-    s.items.forEach((it, i) => {
-      const can = !it.sold && run.quartz >= it.price;
-      const cls = it.sold ? 'sold' : can ? '' : 'poor';
-      const el = it.kind === 'card' ? cardCard(it.id, false, { price: it.price, cls, kit: run.kit, offer: !it.sold }) : appCard(it.id, { price: it.price, cls, level: appLevel(run, it.id) + (it.sold ? 0 : 1) });
-      el.addEventListener('pointerup', () => {
-        if (it.sold) return;
-        if (run.quartz < it.price) { audio.sfx('invalid'); toast('Not enough Quartz', 'bad'); return; }
-        const buy = (idx?: number) => {
-          if (shopBuy(run, i, idx)) { audio.sfx('buy'); haptic.light(); app.saveRun(); render(); }
-        };
-        if (it.kind === 'app' && run.apps.includes(it.id) && !canLevel(run, it.id)) { toast('Already at its highest level', 'bad'); return; }
-        if (it.kind === 'app' && run.apps.length >= run.appSlots && !run.apps.includes(it.id)) replaceAppModal(run, it.id, buy);
-        else buy();
-      });
-      items.appendChild(el);
-    });
-    const full = run.hp >= run.maxHp;
-    page.append(
+    const full = run.hp >= run.maxHp, pair = fusionsIn(run).length > 0;
+    page.replaceChildren(
       runHeader(app),
-      h('div', { class: 'shop-head' }, h('h2', null, 'The Bazaar'), h('p', { class: 'muted' }, '“Everything here fell from somewhere. Most of it from you lot.” Gizmo, proprietor')),
-      btn(h('span', null, 'Fuse two cards', h('small', null, s.fused ? 'done for today' : !fusionsIn(run).length ? 'no matching pair yet' : `${Q}${fuseCost(run)}`)), () => {
-          fuseModal(app, `Two cards become one, for ${Q}${fuseCost(run)}. One fusion per visit.`, (into) => { const ok = shopFuse(run, into); if (ok) { app.saveRunNow(); render(); } return ok; });
-        }, `fuse wide ${!s.fused && fusionsIn(run).length ? 'ready' : ''}`, !!s.fused || !fusionsIn(run).length || run.quartz < fuseCost(run)),
-      items,
+      h('div', { class: 'shop-head' },
+        h('div', null, h('h2', null, 'The Bazaar'), h('p', { class: 'muted' }, '“Most of it fell from you lot.”')),
+        service('New stock', `${Q}${s.rerollCost}`, 'reroll', run.quartz < s.rerollCost, () => { if (shopReroll(run)) { sel = 0; audio.sfx('whoosh'); app.saveRun(); render(); } }),
+      ),
+      h('div', { class: 'shelf' }, s.items.map(shelfItem)),
+      looking(),
       h('div', { class: 'services' },
-        btn(h('span', null, 'Hot meal', h('small', null, s.ate ? 'eaten' : full ? 'not hungry' : `+${MEAL_HEAL} HP · ${Q}${s.mealCost}`)), () => {
-          if (shopMeal(run)) { audio.sfx('fullbars'); app.saveRun(); render(); }
-        }, 'meal', !!s.ate || full || run.quartz < s.mealCost),
-        btn(h('span', null, 'Drop a card', h('small', null, s.removed ? 'done' : `${Q}${s.removeCost}`)), () => {
-          kitModal(run.kit, { title: 'Leave which card behind?', pick: (uid) => { if (shopRemove(run, uid)) { audio.sfx('burnout'); app.saveRun(); render(); } else toast('Can’t drop that', 'bad'); } });
-        }, 'remove', !!s.removed || run.quartz < s.removeCost || run.kit.length <= 5),
-        btn(h('span', null, 'Upgrade', h('small', null, `${Q}${s.upgradeCost}`)), () => {
+        service('Fuse two cards', s.fused ? 'done for today' : pair ? `${Q}${fuseCost(run)}` : 'no matching pair yet', `fuse ${!s.fused && pair ? 'ready' : ''}`, !!s.fused || !pair || run.quartz < fuseCost(run), () => {
+          fuseModal(app, `Two cards become one, for ${Q}${fuseCost(run)}. One fusion per visit.`, (into) => { const ok = shopFuse(run, into); if (ok) { app.saveRunNow(); render(); } return ok; });
+        }),
+        service('Upgrade a card', `${Q}${s.upgradeCost}`, 'upgrade', run.quartz < s.upgradeCost || run.kit.every((c) => c.up), () => {
           kitModal(run.kit, { title: 'Upgrade which card?', filter: (c) => !c.up, pick: (uid) => { if (shopUpgrade(run, uid)) { audio.sfx('clear'); app.saveRun(); render(); } } });
-        }, 'upgrade', run.quartz < s.upgradeCost || run.kit.every((c) => c.up)),
-        btn(h('span', null, 'New stock', h('small', null, `${Q}${s.rerollCost}`)), () => { if (shopReroll(run)) { audio.sfx('whoosh'); app.saveRun(); render(); } }, 'reroll', run.quartz < s.rerollCost),
+        }),
+        service('Hot meal', s.ate ? 'eaten' : full ? 'not hungry' : `+${MEAL_HEAL} HP · ${Q}${s.mealCost}`, 'meal', !!s.ate || full || run.quartz < s.mealCost, () => {
+          if (shopMeal(run)) { audio.sfx('fullbars'); app.saveRun(); render(); }
+        }),
+        service('Drop a card', s.removed ? 'done' : `${Q}${s.removeCost}`, 'remove', !!s.removed || run.quartz < s.removeCost || run.kit.length <= 5, () => {
+          kitModal(run.kit, { title: 'Leave which card behind?', pick: (uid) => { if (shopRemove(run, uid)) { audio.sfx('burnout'); app.saveRun(); render(); } else toast('Can’t drop that', 'bad'); } });
+        }),
       ),
       btn('Leave the Bazaar', () => { leaveNode(run); app.saveRunNow(); app.goRun(); }, 'primary wide'),
     );
