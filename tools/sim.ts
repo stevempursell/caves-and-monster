@@ -98,6 +98,7 @@ if (process.argv[1]?.endsWith('sim.ts')) {
   const fused: Record<string, [number, number]> = {};
   const died: Record<string, number> = {};
   const per: Record<number, { n: number; dead: number; loss: number; turns: number }> = {};
+  const bosses: Record<string, number[]> = {};
   const t0 = Date.now();
   for (let i = 0; i < runs; i++) {
     const res = playRun(explorer, patch, seed0 + i * 7919, mode);
@@ -109,6 +110,7 @@ if (process.argv[1]?.endsWith('sim.ts')) {
     for (const l of res.log) {
       const p = (per[l.index] ??= { n: 0, dead: 0, loss: 0, turns: 0 });
       p.n++; p.dead += l.dead ? 1 : 0; p.loss += l.hpIn - l.hpOut; p.turns += l.turns;
+      if (l.boss) { const b = (bosses[l.boss] ??= [0, 0, 0, 0]); b[0]++; b[1] += l.dead ? 1 : 0; b[2] += l.hpIn - l.hpOut; b[3] += l.turns; }
     }
   }
   const fusions = Object.values(fused).reduce((a, x) => a + x[0], 0);
@@ -118,6 +120,7 @@ if (process.argv[1]?.endsWith('sim.ts')) {
     const p = per[k];
     console.log(String(k).padEnd(5), String(p.n).padEnd(4), String(p.dead).padEnd(5), (p.loss / p.n).toFixed(1).padEnd(10), (p.turns / p.n).toFixed(1));
   }
+  for (const [id, [n, dead, loss, turns]] of Object.entries(bosses)) console.log(id.padEnd(9), String(n).padEnd(4), `died ${dead}`.padEnd(8), `HP ${(loss / n).toFixed(1)}`.padEnd(8), `turns ${(turns / n).toFixed(1)}`);
   console.log('fused (made/won):', Object.entries(fused).sort((a, b) => b[1][0] - a[1][0]).map(([k, [n, w]]) => `${k} ${n}/${w}`).join(', '));
   console.log('causes:', Object.entries(died).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', '));
 }

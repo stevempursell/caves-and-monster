@@ -31,6 +31,13 @@ interface Hint {
   done?: (s: CaveScreen) => boolean;
 }
 
+/** What a warden is up to: while it lines up its big move, and when that comes next. */
+const AIM: Record<string, [string, string]> = {
+  auditor: ['Taking aim down its row and column.', 'About to fire down its row and column.'],
+  sergeant: ['Lining up on you.', 'About to charge the red line.'],
+  boiler: ['Starting to build steam.', 'About to burst. Get clear, or hit it for 10 this turn.'],
+};
+
 const HINTS: Hint[] = [
   {
     id: 'move', when: () => true,
@@ -230,14 +237,14 @@ export class CaveScreen implements Screen {
 
   renderTop() {
     const cave = this.cave;
-    const boss = cave.boss ? cave.mobs.find((m) => m.id === cave.boss) : null;
+    const boss = cave.mobs.filter((m) => m.id === cave.boss);
     const q = cave.quirk ? QUIRKS[cave.quirk] : null;
     clear(this.topEl);
     this.topEl.append(
       h('button', { class: 'icon-btn', 'aria-label': 'Menu', onTap: () => pauseMenu(this.app) }, h('span', { class: 'burger' })),
       h('div', { class: 'cave-title' },
         h('b', null, cave.name),
-        boss ? h('small', { class: 'bad' }, `${boss.hp}/${boss.maxHp} HP`) : h('small', null, q ? q.name : STRATA[Math.min(cave.stratum, CORE)].name),
+        cave.boss ? h('small', { class: 'bad' }, CREATURES[cave.boss].pack ? `${boss.length} left · ${boss.reduce((n, m) => n + m.hp, 0)} HP` : `${boss[0]?.hp ?? 0}/${boss[0]?.maxHp ?? 0} HP`) : h('small', null, q ? q.name : STRATA[Math.min(cave.stratum, CORE)].name),
       ),
       h('div', { class: 'hud-mid' }, hpPill(this.shownHp, cave.maxHp, cave.block), this.hatEl(), h('span', { class: 'quartz' }, `${Q}${this.run.quartz}`, cave.found ? h('small', null, `+${cave.found}`) : null)),
     );
@@ -506,8 +513,8 @@ export class CaveScreen implements Screen {
       const intent = !m.awake ? 'Asleep until the light reaches it.'
         : m.stun > 0 ? 'Stunned: skips its next turn.'
         : m.docile > 0 ? `Docile for ${m.docile} more turn${m.docile === 1 ? '' : 's'}.`
-        : f?.note === 'aim' ? 'Taking aim down its row and column.'
-        : f?.note === 'beam' ? 'About to fire down its row and column.'
+        : f?.note === 'aim' ? AIM[m.id]?.[0] ?? 'Taking aim.'
+        : f?.note === 'beam' ? AIM[m.id]?.[1] ?? 'About to fire.'
         : f?.dmg ? `Will hit you for ${f.dmg}.`
         : f?.note === 'drain' ? 'Will drain a relay.'
         : f?.moves ? 'Will move.' : 'Waiting.';
@@ -775,12 +782,12 @@ export class CaveScreen implements Screen {
         case 'spawn': b.ring(cell, '#ff6a6a', b.cs, 0.5, 2); audio.sfx('moss'); await wait(140); break;
         case 'dig': b.burst(cell, b.pal.rockHi, 10, 60); audio.sfx('drill'); await wait(90); break;
         case 'beam':
-          b.flash(e.cells ?? [], e.id === 'blast' ? '#ffb03d' : e.id === 'laser' ? '#3df5ff' : '#ff3b3b', 0.5);
+          b.flash(e.cells ?? [], e.id === 'blast' ? '#ffb03d' : e.id === 'laser' ? '#3df5ff' : e.id === 'steam' ? '#ffe3d0' : '#ff3b3b', 0.5);
           b.doShake(6);
           audio.sfx('burnout');
           await wait(280);
           break;
-        case 'aim': b.float(cell, 'AIMING', '#ff6a6a', 12, 1.1); audio.sfx('modem'); await wait(200); break;
+        case 'aim': b.float(cell, e.text ?? 'AIMING', e.id === 'fizzle' ? '#7dff7a' : '#ff6a6a', 12, 1.1); audio.sfx(e.id === 'fizzle' ? 'ping' : 'modem'); await wait(200); break;
         case 'photo':
           b.flash([cell], '#ffffff', 0.35);
           if (e.n) b.float(cell, `+${Q}${e.n}`, '#d59bff', 14, 1.2);

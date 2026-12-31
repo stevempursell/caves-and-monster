@@ -454,6 +454,46 @@ const MOB_DRAW: Record<string, (c: C) => void> = {
     for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(0, 0, 34 + k * 5, k * 2.1, k * 2.1 + 2.2); c.lineWidth = 3; c.strokeStyle = `rgba(200,180,255,${0.7 - k * 0.2})`; c.stroke(); }
     dot(c, -9, -4, 3, '#c8b4ff'); dot(c, 9, -4, 3, '#c8b4ff');
   },
+  sergeant: (c) => {
+    for (const s of [-1, 1]) { rr(c, s * 30 - 9, 10, 18, 30, 6); fillStroke(c, '#3d3149', 5); for (const y of [18, 25, 32]) line(c, [s * 30 - 5, y, s * 30 + 5, y], 3, STEEL); }
+    poly(c, [-24, 14, 24, 14, 0, 48]); fillStroke(c, STEEL);
+    line(c, [-15, 22, 11, 27], 4); line(c, [-9, 32, 6, 36], 4);
+    rr(c, -28, -20, 56, 36, 9); fillStroke(c, '#e08a2e');
+    glow(c, RED, 10, () => eyes(c, 0, -5, 11, 6, RED, false));
+    line(c, [-21, -15, -5, -10], 5); line(c, [21, -15, 5, -10], 5);
+    line(c, [-9, 8, 9, 8], 4);
+    c.beginPath(); c.arc(0, -20, 27, Math.PI, 0); c.closePath(); fillStroke(c, '#5d6b3a'); rr(c, -34, -24, 68, 8, 4); fillStroke(c, '#4a5630', 5);
+    for (const y of [-34, -27]) line(c, [-8, y, 0, y - 7, 8, y], 4, WARM);
+  },
+  quorum: (c) => {
+    line(c, [-9, 30, -12, 42], 5); line(c, [9, 30, 12, 42], 5);
+    rr(c, -17, -2, 34, 36, 12); fillStroke(c, BONE);
+    c.beginPath(); c.moveTo(-40, 0); c.bezierCurveTo(-40, -58, 40, -58, 40, 0); c.quadraticCurveTo(0, 10, -40, 0); c.closePath(); fillStroke(c, '#c95a4a');
+    dot(c, -20, -18, 7, '#ffe0c8'); dot(c, 4, -30, 6, '#ffe0c8'); dot(c, 23, -14, 6, '#ffe0c8');
+    eyes(c, 0, 12, 7, 4.5);
+    line(c, [-5, 23, 5, 23], 3);
+    poly(c, [-3, 26, 3, 26, 5, 38, 0, 42, -5, 38]); fillStroke(c, '#7a5cff', 3);
+    bar(c, [24, 30, 38, 10], 4, '#a9774a'); bar(c, [30, 2, 46, 13], 8, '#a9774a');
+  },
+  boiler: (c) => {
+    for (const s of [-1, 1]) line(c, [s * 16, 34, s * 20, 46], 7);
+    bar(c, [30, -4, 43, -4, 43, -26], 7, '#a9774a');
+    c.beginPath(); c.ellipse(0, 4, 33, 35, 0, 0, Math.PI * 2); fillStroke(c, '#b0532f');
+    c.beginPath(); c.ellipse(0, -28, 17, 7, 0, 0, Math.PI * 2); fillStroke(c, '#7d3a24', 5); rr(c, -6, -45, 12, 14, 4); fillStroke(c, STEEL, 5);
+    for (const [x, y] of [[-24, -12], [24, -12], [-27, 14], [27, 14]]) dot(c, x, y, 3, '#ffb37a');
+    eyes(c, 0, -10, 11, 5, WARM);
+    glow(c, '#ff8a3d', 14, () => { c.beginPath(); c.arc(0, 8, 18, 0, Math.PI); c.closePath(); fillStroke(c, '#ff8a3d', 5); });
+    for (const x of [-8, 0, 8]) line(c, [x, 9, x, 22], 4);
+  },
+  echo: (c) => {
+    c.globalAlpha = 0.3; poly(c, [16, -44, 44, -8, 30, 38, 6, 36]); c.fillStyle = '#c88aff'; c.fill();
+    c.globalAlpha = 0.55; poly(c, [6, -46, 34, -10, 22, 40, -6, 38]); c.fillStyle = '#c88aff'; c.fill(); c.globalAlpha = 1;
+    glow(c, VIOLET, 14, () => { poly(c, [-10, -46, 20, -14, 12, 40, -28, 40, -38, -10]); fillStroke(c, '#8f6bd8'); });
+    poly(c, [-10, -46, -14, -8, -38, -10]); c.fillStyle = 'rgba(255,255,255,.35)'; c.fill();
+    poly(c, [-10, -46, 20, -14, -14, -8]); c.fillStyle = 'rgba(255,255,255,.16)'; c.fill();
+    eyes(c, -9, 2, 9, 5, '#ffffff');
+    c.beginPath(); c.ellipse(-9, 23, 8, 10, 0, 0, Math.PI * 2); c.fillStyle = INK; c.fill();
+  },
   root: (c) => {
     for (const s of [-1, 1]) { line(c, [s * 14, 30, s * 34, 40, s * 44, 34], 6, INK); line(c, [s * 10, 10, s * 36, 14], 5, INK); }
     poly(c, [-20, 38, -14, -34, 0, -46, 14, -34, 20, 38]); fillStroke(c, '#3a2a34');

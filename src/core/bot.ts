@@ -77,6 +77,9 @@ function attackValue(run: RunState, i: number, target: number, danger: number): 
   if (after.phase === 'dead') v -= 100;
   if (after.phase === 'won') v += 50;
   v += (after.found - cave.found) * 0.6;
+  // the Echo makes every card cost something
+  const echo = after.mobs.find((m) => m.id === 'echo');
+  if (echo && cave.played && manhattan(cave, echo.cell, cave.pos) <= 4) v -= echo.atk * 0.8;
   return v - cardCost(cave.hand[i].id, cave.hand[i].up) * 0.4;
 }
 

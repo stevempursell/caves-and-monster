@@ -1,6 +1,7 @@
 import type { App, Screen } from '../app';
 import type { CaveOption, RouteOption } from '../../core/types';
 import { chooseOption, currentStep, CORE, SPRING_HEAL, stratumIndex } from '../../core/run';
+import { wardenHp } from '../../core/cave';
 import { QUIRKS, STRATA, type StratumDef } from '../../core/content/strata';
 import { CREATURES } from '../../core/content/creatures';
 import { iconURL } from '../../render/icons';
@@ -12,7 +13,7 @@ import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
 import { EDITION, FREE_STRATA, hasFullGame } from '../../platform/store';
 import { h, btn } from '../dom';
-import { runHeader, stepDots, Q } from '../common';
+import { hpText, runHeader, stepDots, Q } from '../common';
 
 /** One line of the panel under a door. */
 interface Row {
@@ -43,6 +44,7 @@ export const NOTE: Record<string, string[]> = {
   cramped: ['Breathe in.'], locals: ['Wipe your feet.'],
   bazaar: ['No refunds.'], spring: ['Towels are', 'a rumour.'], event: ['Not a scam.'],
   burrows: ['Nothing unusual.', 'Probably.'], commons: ['Mind the', 'spores.'], ministry: ['Please take', 'a number.'], choir: ['Quiet, please.'],
+  sergeant: ['Mind the', 'walls.'], quorum: ['Motion to', 'eat you.'], boiler: ['Caution:', 'may be hot.'], echo: ['Hello?', 'Hello?'],
   hoarder: ['Returns: never.'], bloom: ['Meeting in', 'progress.'], auditor: ['You are being', 'assessed.'], silence: ['…'], root: ['Do not unplug.'],
 };
 
@@ -103,7 +105,8 @@ export const RouteScreen = (app: App): Screen => {
       if (run.step === 0 && !run.flags['in:' + run.stratum]) return regionTitle(app, root, st);
 
       const step = currentStep(run);
-      const boss = step === 'boss' ? CREATURES[run.stratum === CORE ? 'root' : st.boss] : null;
+      const boss = step === 'boss' ? CREATURES[(run.options[0] as CaveOption).boss ?? st.bosses[0]] : null;
+      const bossHp = boss ? wardenHp(boss.id, run.stratum === CORE ? CORE : stratumIndex(run), run.patch) : 0;
       const wall = h('div', { class: 'route-wall' });
       const opts = h('div', { class: `options doors ${boss ? 'warden' : run.options.length === 1 ? 'one' : ''}` });
       const calm = app.profile.settings.fast || app.profile.settings.reduceMotion;
@@ -132,10 +135,10 @@ export const RouteScreen = (app: App): Screen => {
         let el: HTMLElement;
         if (boss) {
           const win: Row = run.stratum === CORE ? { icon: 'wired', tone: 'good', label: 'YOU WIN', text: 'The way out' } : { icon: 'app', tone: 'good', label: 'YOU WIN', text: 'New app' };
-          el = h('div', { class: 'opt door boss', role: 'button', 'aria-label': `Warden: ${boss.name}, ${boss.hp} HP. ${boss.text}`, onTap: () => pick(i, el) },
+          el = h('div', { class: 'opt door boss', role: 'button', 'aria-label': `Warden: ${boss.name}, ${hpText(boss, bossHp)}. ${boss.text}`, onTap: () => pick(i, el) },
             art,
             h('div', { class: 'door-panel' },
-              h('div', { class: 'door-pair' }, rowEl({ icon: 'skull', tone: 'bad', label: 'WARDEN', text: `${boss.hp} HP` }), rowEl(win)),
+              h('div', { class: 'door-pair' }, rowEl({ icon: 'skull', tone: 'bad', label: 'WARDEN', text: hpText(boss, bossHp) }), rowEl(win)),
               h('p', null, boss.text),
             ));
           el.style.setProperty('--frame', doorFrame({ kind: 'cave', region: st.id }));

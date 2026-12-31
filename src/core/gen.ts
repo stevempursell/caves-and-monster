@@ -249,7 +249,12 @@ export function generateCave(o: GenOpts): CaveGen {
   } else if (o.boss) {
     if (lair >= 0) mobs.push({ id: o.boss, cell: lair });
     else spawn(o.boss, 5, o.boss === 'root' ? (c) => c.reduce((a, b) => (man(b, idx(3, 3)) < man(a, idx(3, 3)) ? b : a), c[0]) : farthest);
-    const adds = o.boss === 'hoarder' ? 1 : o.boss === 'root' ? 0 : 2;
+    if (o.boss === 'quorum') {
+      // the other members sit as near the first as they can
+      const chair = mobs[0].cell;
+      for (let k = 1; k < CREATURES.quorum.pack!; k++) spawn('quorum', 4, (c) => c.reduce((a, b) => (man(b, chair) < man(a, chair) ? b : a), c[0]));
+    }
+    const adds = { hoarder: 1, sergeant: 1, root: 0, quorum: 0 }[o.boss] ?? 2;
     for (let k = 0; k < adds; k++) spawn(rng.weighted(SPAWNABLE, (id) => CREATURES[id].w[o.stratum]), 4);
   } else {
     const count = Math.max(1, st.mobs + (o.quirk === 'packed' ? 2 : 0) - (o.quirk === 'quiet' ? 1 : 0) + (o.extraMobs ?? 0) + (rng.chance(0.4) ? 1 : 0));

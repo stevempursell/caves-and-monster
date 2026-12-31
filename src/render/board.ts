@@ -41,7 +41,7 @@ export class BoardView {
   /** when each cell went dark, so that it fades in */
   private darkAt = new Map<number, number>();
   forecast: Forecast | null = null;
-  /** cells the Auditor is about to sweep */
+  /** cells a warden is about to strike */
   aimed: number[] = [];
   target = -1;
   inspect = -1;
@@ -419,7 +419,7 @@ export class BoardView {
       c.fillStyle = `rgba(255,80,80,${0.14 + Math.min(0.2, dmg * 0.02)})`;
       c.beginPath(); c.roundRect(x + 2, y + 2, cs - 4, cs - 4, 6); c.fill();
     }
-    // sweep the Auditor has lined up
+    // the strike a warden has lined up
     if (this.aimed.length) {
       const p = 0.25 + Math.sin(t * 7) * 0.12;
       for (const i of this.aimed) {

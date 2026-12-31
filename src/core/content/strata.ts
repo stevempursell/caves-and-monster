@@ -26,7 +26,8 @@ export interface StratumDef {
   hazard: 'none' | 'moss' | 'vent' | 'dead' | 'mix';
   adj: string[];
   noun: string[];
-  boss: string;
+  /** the wardens that may hold the way on; a descent meets one of them */
+  bosses: string[];
 }
 
 export const STRATA: StratumDef[] = [
@@ -37,7 +38,7 @@ export const STRATA: StratumDef[] = [
     rockRate: 0.42, mobs: 3, hazard: 'none',
     adj: ['Rusty', 'Tin Can', 'Gravel', 'Lamplit', 'Pothole', 'Crooked', 'Bent Fork', 'Dripping'],
     noun: ['Warren', 'Gallery', 'Row', 'Scree', 'Crawl', 'Undercroft', 'Sump', 'Swap Meet'],
-    boss: 'hoarder',
+    bosses: ['hoarder', 'sergeant'],
   },
   {
     id: 'commons', name: 'The Mycelium Commons', faction: 'Spore Commons', depth: '−9 km',
@@ -46,7 +47,7 @@ export const STRATA: StratumDef[] = [
     rockRate: 0.4, mobs: 3, hazard: 'moss',
     adj: ['Spore', 'Gill', 'Puffball', 'Truffle', 'Damp', 'Lichen', 'Morel', 'Shelf'],
     noun: ['Hollow', 'Commons', 'Patch', 'Grove', 'Ring', 'Cellar', 'Bloomery'],
-    boss: 'bloom',
+    bosses: ['bloom', 'quorum'],
   },
   {
     id: 'ministry', name: 'The Magma Ministry', faction: 'Ministry of Heat', depth: '−24 km',
@@ -55,7 +56,7 @@ export const STRATA: StratumDef[] = [
     rockRate: 0.4, mobs: 4, hazard: 'vent',
     adj: ['Basalt', 'Ember', 'Obsidian', 'Cinder', 'Sulfur', 'Red Tape', 'Form 27-B', 'Bureau'],
     noun: ['Plaza', 'Ward', 'Annex', 'Block', 'Quarter', 'Archive', 'Queue'],
-    boss: 'auditor',
+    bosses: ['auditor', 'boiler'],
   },
   {
     id: 'choir', name: 'The Resonant Choir', faction: 'Crystal Choir', depth: '−61 km',
@@ -64,7 +65,7 @@ export const STRATA: StratumDef[] = [
     rockRate: 0.38, mobs: 4, hazard: 'dead',
     adj: ['Quartz', 'Amethyst', 'Echo', 'Prism', 'Hymn', 'Silica', 'Chime', 'Tuning Fork'],
     noun: ['Nave', 'Cloister', 'Hall', 'Vault', 'Loft', 'Cavern', 'Reliquary'],
-    boss: 'silence',
+    bosses: ['silence', 'echo'],
   },
   {
     id: 'core', name: 'The Core', faction: 'The Root', depth: '−6,371 km',
@@ -72,7 +73,7 @@ export const STRATA: StratumDef[] = [
     pal: { bg: '#0a0608', bg2: '#1c0f14', rock: '#2a1a20', rockHi: '#40262f', floor: '#170c11', floorHi: '#24131a', accent: '#ffffff', signal: '#ff6ad5', warm: '#ffe08a' },
     rockRate: 0.34, mobs: 3, hazard: 'mix',
     adj: ['Root'], noun: ['Chamber'],
-    boss: 'root',
+    bosses: ['root'],
   },
 ];
 

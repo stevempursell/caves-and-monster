@@ -3,15 +3,16 @@ import { fmtData, fmtMult } from '../src/core/format';
 import { Rng } from '../src/core/rng';
 import { generateCave } from '../src/core/gen';
 import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
-import { createCave, endTurn, exitOpen, inDark, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
+import { aimedCells, createCave, endTurn, exitOpen, inDark, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
 import { UNLOCK_HINT, defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
-import { newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, leaveNode, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
+import { CORE, bossOf, newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, leaveNode, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
 import { CARDS, CARD_LIST, FUSIONS, cardText, partnerHeld } from '../src/core/content/cards';
 import { APP_DRAW } from '../src/render/icons';
 import { APP_LIST, appText } from '../src/core/content/apps';
 import { CREATURES } from '../src/core/content/creatures';
 import { EXPLORERS } from '../src/core/content/explorers';
 import { STRATA } from '../src/core/content/strata';
+import { BOSS_LORE } from '../src/core/content/lore';
 import type { CaveState } from '../src/core/types';
 import { botTurn, nextAction } from '../src/core/bot';
 import { playRun } from '../tools/sim';
@@ -56,7 +57,7 @@ describe('content', () => {
     for (const f of FUSIONS) for (const id of f.from!) { expect(CARDS[id].fam, f.id).toBe(f.fam); expect(CARDS[id].from).toBeUndefined(); expect(CARDS[id].locked).toBeFalsy(); }
     expect(new Set(FUSIONS.map((f) => [...f.from!].sort().join())).size).toBe(FUSIONS.length);
     for (const e of EXPLORERS) for (const id of e.kit) expect(CARDS[id], `${e.id}:${id}`).toBeTruthy();
-    for (const s of STRATA) expect(CREATURES[s.boss].boss).toBe(true);
+    for (const s of STRATA) for (const b of s.bosses) { expect(CREATURES[b].boss, b).toBe(true); expect(BOSS_LORE[b], b).toBeTruthy(); }
   });
 });
 
@@ -104,10 +105,11 @@ describe('cave generation', () => {
     }
   });
   it('warden caves hold the warden and no exit', () => {
-    for (const st of STRATA) {
-      const g = generateCave({ stratum: STRATA.indexOf(st), seed: 5, boss: st.boss });
+    for (const st of STRATA) for (const boss of st.bosses) for (let seed = 1; seed <= 60; seed++) {
+      const g = generateCave({ stratum: STRATA.indexOf(st), seed: seed * 7919, boss });
       expect(g.exit).toBe(-1);
-      expect(g.mobs.some((m) => m.id === st.boss)).toBe(true);
+      expect(g.mobs.filter((m) => m.id === boss).length, `${boss} ${seed}`).toBe(CREATURES[boss].pack ?? 1);
+      expect(new Set(g.mobs.map((m) => m.cell)).size).toBe(g.mobs.length);
     }
   });
 });
@@ -561,6 +563,97 @@ describe('families and fusion', () => {
   });
 });
 
+describe('the second wardens', () => {
+  /** A room with a warden in it, and you a few cells below. */
+  const arena = (id: string, at: number, pos = 6 * 7 + 3, kit: string[] = []) => {
+    const cave = room(kit);
+    Object.assign(cave, { boss: id, hat: false, pos, light: 14 });
+    cave.mobs.push(makeMob(cave, ctx(), id, at, true));
+    return cave;
+  };
+  const end = (cave: CaveState) => { const want = forecast(cave, ctx()).damage, hp = cave.hp; endTurn(cave, ctx(), new Rng(1)); expect(hp - cave.hp).toBe(want); return want; };
+
+  it('are met about as often as the first, and the Daily has the same for everyone', () => {
+    const met: Record<string, number> = {};
+    for (let seed = 1; seed <= 400; seed++) {
+      const run = newRun({ ...defaultProfile(), tutorialDone: true }, { explorer: 'surveyor', seed });
+      for (let s = 0; s < CORE; s++) { run.stratum = s; const b = bossOf(run); met[b] = (met[b] ?? 0) + 1; run.stratum = CORE + 1 + s; expect(bossOf(run)).not.toBe(b); }
+      run.stratum = CORE;
+      expect(bossOf(run)).toBe('root');
+    }
+    expect(Object.keys(met).length).toBe(8);
+    for (const [id, n] of Object.entries(met)) expect(n, id).toBeGreaterThan(150);
+    const daily = (explorer: string) => { const run = newRun(defaultProfile(), { explorer, daily: '2027-01-05' }); return [0, 1, 2, 3].map((s) => { run.stratum = s; return bossOf(run); }); };
+    expect(daily('surveyor')).toEqual(daily('cantor'));
+  });
+  it('a descent saved at a warden door before there were two still opens on the first', () => {
+    const run = newRun({ ...defaultProfile(), tutorialDone: true }, { explorer: 'surveyor', seed: 3 });
+    Object.assign(run, { step: 4, phase: 'route', options: [{ kind: 'cave', name: 'The Hoarder', seed: 9, bonusQuartz: 0, rewardTier: 'rare', rewardKind: 'app' }] });
+    chooseOption(run, 0);
+    expect(run.cave!.boss).toBe('hoarder');
+  });
+  it('the Drill Sergeant shows its lane, hits for 8 in it, and dazes itself when you step out', () => {
+    const cave = arena('sergeant', 1 * 7 + 3);
+    expect(end(cave)).toBe(0);
+    expect(aimedCells(cave)).toContain(cave.pos);
+    const stay = structuredClone(cave);
+    expect(end(stay)).toBe(8);
+    expect(stay.mobs[0].cell).toBe(5 * 7 + 3);
+    cave.pos -= 1;
+    expect(end(cave)).toBe(0);
+    const s = cave.mobs[0];
+    expect(s.cell).toBe(7 * 7 + 3);
+    expect(s.stun).toBe(1);
+    expect(cave.cells[8 * 7 + 3].t).toBe('floor'); // straight through the wall
+    expect(aimedCells(cave)).toEqual([]);
+    expect(end(cave)).toBe(0); // dazed
+    expect(end(cave)).toBeGreaterThanOrEqual(0);
+  });
+  it('the Quorum needs two to bite, falls only when all have, and the last elects another', () => {
+    const cave = arena('quorum', 5 * 7 + 3);
+    const [a] = cave.mobs;
+    const b = makeMob(cave, ctx(), 'quorum', 1 * 7 + 1, true);
+    cave.mobs.push(b);
+    expect(forecast(cave, ctx()).mobs.get(a.uid)?.dmg ?? 0).toBe(0); // too far from its colleague
+    b.cell = 5 * 7 + 2;
+    expect(forecast(cave, ctx()).damage).toBe(8);
+    cave.mobs = [a];
+    expect(end(cave)).toBe(0);
+    expect(cave.mobs.length).toBe(1);
+    expect(end(cave)).toBe(0);
+    expect(cave.mobs.length).toBe(2);
+    cave.hand = [{ uid: 1, id: 'jackhammer' }]; cave.energy = 9; a.hp = 1;
+    expect(playCard(cave, ctx(), new Rng(1), 0, a.cell).ok).toBe(true);
+    expect(cave.phase).toBe('play');
+    cave.mobs[0].hp = 1; cave.mobs[0].cell = a.cell; cave.hand = [{ uid: 1, id: 'jackhammer' }];
+    expect(playCard(cave, ctx(), new Rng(1), 0, a.cell).ok).toBe(true);
+    expect(cave.phase).toBe('won');
+  });
+  it('the Boiler bursts around itself unless it is hit hard enough first', () => {
+    const cave = arena('boiler', 5 * 7 + 3);
+    cave.mobs[0].cd = 2;
+    expect(end(cave)).toBe(0);
+    expect(aimedCells(cave)).toContain(cave.pos);
+    const near = structuredClone(cave), hit = structuredClone(cave), away = structuredClone(cave);
+    expect(end(near)).toBe(9);
+    hit.mobs[0].hp -= 10;
+    expect(aimedCells(hit)).toEqual([]);
+    expect(end(hit)).toBe(0);
+    away.pos = 7 * 7 + 4;
+    expect(aimedCells(away)).not.toContain(away.pos);
+    expect(end(away)).toBe(0);
+  });
+  it('the Echo repeats every card after the first', () => {
+    for (const n of [0, 1, 2, 4]) {
+      const cave = arena('echo', 4 * 7 + 3, 6 * 7 + 3, []);
+      cave.hand = Array.from({ length: n }, (_, i) => ({ uid: i + 1, id: 'lantern' })); cave.energy = 9;
+      for (let k = 0; k < n; k++) expect(playCard(cave, ctx(), new Rng(1), 0).ok).toBe(true);
+      expect(end(cave), `${n} cards`).toBe(Math.max(0, n - 1) * 2);
+      expect(cave.played).toBe(0);
+    }
+  });
+});
+
 describe('walking on across quiet turns', () => {
   it('the Bloom stands in the open, and no single gap leads to it', () => {
     for (let seed = 1; seed <= 300; seed++) {
@@ -754,7 +847,7 @@ describe('doors and encounters', () => {
     for (const q of Object.keys(QUIRKS)) expect(TWIST[q] && NOTE[q], q).toBeTruthy();
     for (const k of ['bazaar', 'spring', 'event']) expect(NOTE[k], k).toBeTruthy();
     for (const st of STRATA) {
-      if (st.id !== 'core') expect(NOTE[st.id] && NOTE[st.boss], st.id).toBeTruthy();
+      if (st.id !== 'core') for (const b of st.bosses) expect(NOTE[st.id] && NOTE[b], b).toBeTruthy();
       expect(st.line.length, st.id).toBeGreaterThan(10);
       expect(regionSVG(st)).not.toMatch(/undefined|NaN/);
     }

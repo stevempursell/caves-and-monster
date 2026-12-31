@@ -115,12 +115,12 @@ export function checkUnlocks(profile: Profile, r: { won: boolean; patch: number;
     }
   };
   const d = profile.deepest;
-  explorer('forager', d >= 2, 'Got past the Bloom');
-  explorer('courier', d >= 3, 'Got past the Auditor');
+  explorer('forager', d >= 2, 'Got out of the Commons');
+  explorer('courier', d >= 3, 'Got out of the Ministry');
   explorer('cantor', profile.wins >= 1, 'Reached the surface');
   card('overgrowth', profile.runs >= 2, 'Made 2 descents');
   app('backup', profile.runs >= 3, 'Made 3 descents');
-  card('feedback', d >= 1, 'Got past the Hoarder');
+  card('feedback', d >= 1, 'Got out of the Burrows');
   app('fivebars', r.caves >= 6 || d >= 2, 'Charted 6 caves in one descent');
   card('meshnet', d >= 3, 'Reached the Resonant Choir');
   card('surge', d >= 4, 'Reached the Core');
@@ -135,7 +135,7 @@ export function checkUnlocks(profile: Profile, r: { won: boolean; patch: number;
 /** What the Archive says about a locked card or app. Keep in step with the conditions above. */
 export const UNLOCK_HINT: Record<string, string> = {
   overgrowth: 'Make 2 descents.',
-  feedback: 'Get past the Hoarder.',
+  feedback: 'Get out of the Burrows.',
   meshnet: 'Reach the Resonant Choir.',
   surge: 'Reach the Core.',
   backup: 'Make 3 descents.',

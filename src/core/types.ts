@@ -31,6 +31,10 @@ export interface Mob {
   docile: number;
   /** behaviour counter (boss cycles) */
   cd: number;
+  /** the Drill Sergeant: the way it is about to charge, as a cell offset */
+  dir?: number;
+  /** the Boiler: its HP when it began to build */
+  mark?: number;
   /** already photographed this cave */
   snapped?: boolean;
 }
@@ -107,6 +111,8 @@ export interface CaveState {
   /** per-turn / per-cave trackers used by apps */
   hitThisTurn: boolean;
   techThisTurn: number;
+  /** cards played this turn */
+  played?: number;
   kills: number;
   stepsTaken: number;
   nextUid: number;
@@ -126,6 +132,8 @@ export type StepKind = 'cave' | 'inter' | 'bazaar' | 'boss';
 export interface CaveOption {
   kind: 'cave';
   name: string;
+  /** the warden inside */
+  boss?: string;
   quirk?: string;
   seed: number;
   bonusQuartz: number;

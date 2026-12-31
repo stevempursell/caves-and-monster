@@ -108,8 +108,11 @@ function rollTier(r: Rng, base: 'common' | 'uncommon' | 'rare'): 'common' | 'unc
   return x < 0.6 ? 'common' : x < 0.92 ? 'uncommon' : 'rare';
 }
 
-function bossOf(run: RunState): string {
-  return run.stratum === CORE ? 'root' : STRATA[stratumIndex(run)].boss;
+/** Which warden holds this region. Fixed by the descent's seed, so the Daily is the same for everyone; Endless swaps them each time round. */
+export function bossOf(run: RunState): string {
+  const s = stratumIndex(run), all = STRATA[s].bosses;
+  const lap = run.stratum > CORE ? 1 + Math.floor((run.stratum - CORE - 1) / 4) : 0;
+  return all[(new Rng(hashString(`warden:${run.seed}:${s}`)).int(0, all.length - 1) + lap) % all.length];
 }
 
 function makeCave(run: RunState, r: Rng, boss?: string): CaveOption {
@@ -120,6 +123,7 @@ function makeCave(run: RunState, r: Rng, boss?: string): CaveOption {
   if (q?.tierUp) tier = tier === 'common' ? 'uncommon' : 'rare';
   return {
     kind: 'cave',
+    ...(boss ? { boss } : {}),
     name: boss ? CREATURES[boss].name : caveName(s, r),
     quirk,
     seed: (r.next() * 2 ** 32) >>> 0,
@@ -179,7 +183,8 @@ export function chooseOption(run: RunState, i: number) {
 function startCave(run: RunState, opt: CaveOption, r: Rng) {
   const ctx = ctxOf(run);
   const s = run.stratum === CORE ? CORE : stratumIndex(run);
-  const boss = currentStep(run) === 'boss' ? bossOf(run) : undefined;
+  // descents saved before there were two wardens to a region have the first one waiting
+  const boss = currentStep(run) === 'boss' ? opt.boss ?? STRATA[s].bosses[0] : undefined;
   const tutorial = !!run.flags.tutorial && run.caveIndex === 0;
   const gen = generateCave({ stratum: s, seed: opt.seed, quirk: opt.quirk, boss, tutorial, extraMobs: run.patch >= 6 ? 1 : 0 });
   run.pending = opt;
@@ -289,7 +294,7 @@ export function finishCave(run: RunState) {
     breakdown.push([`Caught your breath: +${h} HP`, 0]);
   }
   if (isBoss) {
-    const bl = BOSS_LORE[Math.min(cave.stratum, CORE)];
+    const bl = BOSS_LORE[cave.boss!];
     if (bl && !run.loreSeen.includes(bl.id)) { run.lore.push(bl.id); run.loreSeen.push(bl.id); }
   }
   const cards: string[] = [];

@@ -16,12 +16,12 @@ game somebody reopened it. You are Dana Okafor, survey geologist on the rig, and
 
 Below is **the Moho**: five strata, each with its own people and its own way of running things.
 
-| Stratum | Who lives there | Hazard | Warden |
+| Stratum | Who lives there | Hazard | Warden (one of) |
 |---|---|---|---|
-| I. The Burrows | Burrow Cooperative: tinkers and gravel farmers living under everything that ever fell down a sinkhole | none | The Hoarder |
-| II. The Spore Commons | A fungus-farming commune that votes on everything, including the fungus | Static Moss | The Bloom |
-| III. The Magma Ministry | Basalt bureaucrats; permits, queues, heat | Steam vents | The Auditor |
-| IV. The Resonant Choir | Monks who sing to crystal and hear it sing back | Dead air | The Silence |
+| I. The Burrows | Burrow Cooperative: tinkers and gravel farmers living under everything that ever fell down a sinkhole | none | The Hoarder, the Drill Sergeant |
+| II. The Spore Commons | A fungus-farming commune that votes on everything, including the fungus | Static Moss | The Bloom, the Quorum |
+| III. The Magma Ministry | Basalt bureaucrats; permits, queues, heat | Steam vents | The Auditor, the Boiler |
+| IV. The Resonant Choir | Monks who sing to crystal and hear it sing back | Dead air | The Silence, the Echo |
 | V. The Core | The Root | all of them | The Root |
 
 **The technology.** Relays older than writing are set into the walls of every cave. The Mohofolk call what
@@ -30,7 +30,7 @@ that runs on them (the Bazaar's loyalty scheme, the Ministry's forms, the bat co
 learned in the last century by listening to surface radio leaking down through the rock. Their culture is a
 slightly-off cover version of ours, assembled from broadcasts with no context.
 
-**The secret** (told through 28 recoverable data packets, and the ending): the Root has been sending one
+**The secret** (told through 32 recoverable data packets, and the ending): the Root has been sending one
 message upward the whole time: *we are down here, is anyone up there.* We answered by accident, with
 everything we ever broadcast, to everyone but them. At the Core you reply. The Core is a lift.
 
@@ -95,9 +95,9 @@ Pressure levels 1–8 stack modifiers after each win; a Daily Descent gives ever
 
 - 48 cards in four families (4 unlockable), each with an upgrade, plus 20 fused cards
 - 27 apps (passives with up to 3 levels; 5 slots)
-- 8 creatures + 5 wardens, each with its own deterministic behaviour
+- 8 creatures + 9 wardens (two for each of the first four strata, one of which turns up), each with its own deterministic behaviour
 - 5 strata with their own palette, hazard, cave names and music mode
-- 10 cave quirks, 12 encounters, 28 data packets
+- 10 cave quirks, 12 encounters, 32 data packets
 - 4 explorers, 9 difficulty levels, daily seed, endless mode
 
 ## Monetization

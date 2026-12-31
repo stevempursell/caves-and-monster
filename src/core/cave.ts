@@ -248,6 +248,7 @@ export function drawCards(cave: CaveState, rng: Rng, n: number, ev?: CaveEvent[]
 // ---------------------------------------------------------------- damage
 
 function armorOf(cave: CaveState, m: Mob): number {
+  if (m.id === 'sergeant' && m.stun > 0) return 0;
   if (m.id === 'root') return 3 * cave.relays.filter((r) => !r.on).length;
   return CREATURES[m.id].armor ?? 0;
 }
@@ -259,7 +260,7 @@ function killMob(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
   cave.found += loot;
   cave.kills++;
   ev.push({ t: 'kill', uid: m.uid, id: m.id, cell: m.cell, n: loot });
-  if (def.boss) {
+  if (def.boss && !cave.mobs.some((x) => CREATURES[x.id].boss)) {
     cave.phase = 'won';
     ev.push({ t: 'won' });
   } else if (!cave.boss && !cave.mobs.length && cave.phase === 'play') {
@@ -295,8 +296,11 @@ function poisonMob(cave: CaveState, ctx: Ctx, m: Mob, n: number, ev: CaveEvent[]
   ev.push({ t: 'poison', uid: m.uid, cell: m.cell, n });
 }
 
+/** Wardens cannot be shoved about or stunned, except those that come in numbers. */
+const steady = (m: Mob) => !!CREATURES[m.id].boss && !CREATURES[m.id].pack;
+
 function stunMob(cave: CaveState, ctx: Ctx, m: Mob, turns: number, ev: CaveEvent[]) {
-  if (CREATURES[m.id].boss || !cave.mobs.includes(m)) return;
+  if (steady(m) || !cave.mobs.includes(m)) return;
   m.stun = Math.max(m.stun, turns);
   ev.push({ t: 'stun', uid: m.uid, cell: m.cell });
   if (ctx.apps.has('strobe')) hitMob(cave, ctx, m, at(ctx, 'strobe', [2, 3, 5]), ev, false);
@@ -314,7 +318,7 @@ function springSnare(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]): boolea
 
 /** Push a creature directly away from `from`. Returns true if it slammed into something. */
 function pushMob(cave: CaveState, ctx: Ctx, m: Mob, from: number, dist: number, slam: number, ev: CaveEvent[]): boolean {
-  if (CREATURES[m.id].boss) return false;
+  if (steady(m)) return false;
   const dx = (m.cell % cave.w) - (from % cave.w), dy = Math.floor(m.cell / cave.w) - Math.floor(from / cave.w);
   const sx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0, sy = sx === 0 ? Math.sign(dy) : 0;
   const start = m.cell;
@@ -762,7 +766,7 @@ function applyCard(cave: CaveState, ctx: Ctx, rng: Rng, card: CardInst, target: 
     case 'grapple':
       if (m) {
         const spots = neighbors4(cave, cave.pos).filter((c) => free(cave, c));
-        if (!CREATURES[m.id].boss && manhattan(cave, m.cell, cave.pos) > 1 && spots.length) {
+        if (!steady(m) && manhattan(cave, m.cell, cave.pos) > 1 && spots.length) {
           const to = spots.reduce((a, b) => (manhattan(cave, b, m.cell) < manhattan(cave, a, m.cell) ? b : a));
           ev.push({ t: 'push', uid: m.uid, cell: m.cell, to });
           m.cell = to;
@@ -832,6 +836,7 @@ export function playCard(cave: CaveState, ctx: Ctx, rng: Rng, handIdx: number, t
   const ev: CaveEvent[] = [];
   cave.energy -= cardCost(card.id, card.up);
   cave.hand.splice(handIdx, 1);
+  cave.played = (cave.played ?? 0) + 1;
   chain(cave, ctx, rng, card.id, ev);
   applyCard(cave, ctx, rng, card, target, ev);
   if (def.type === 'tech') {
@@ -901,24 +906,26 @@ function freeBeside(cave: CaveState, cell: number): number {
   return opts.reduce((a, b) => (manhattan(cave, b, cave.pos) < manhattan(cave, a, cave.pos) ? b : a));
 }
 
-export function makeMob(cave: CaveState, ctx: Ctx, id: string, cell: number, awake = false): Mob {
-  const def = CREATURES[id];
-  // the deeper the cave, the more your deck is expected to have become
-  const scale = def.boss ? 1 + 0.08 * cave.stratum : 1 + 0.27 * cave.depth;
-  let hp = def.hp * scale;
-  if (ctx.patch >= 1 && !def.boss) hp *= 1.15;
-  if (ctx.patch >= 5 && def.boss) hp *= 1.25;
-  const atk = def.atk + (def.boss ? 0 : Math.floor(cave.depth / 3)) + (ctx.patch >= 8 ? 1 : 0);
-  return { uid: cave.nextUid++, id, cell, hp: Math.round(hp), maxHp: Math.round(hp), atk, awake, stun: 0, poison: 0, docile: 0, cd: 0 };
+/** The deeper the region, the more your deck is expected to have become. */
+export function wardenHp(id: string, stratum: number, patch: number): number {
+  return Math.round(CREATURES[id].hp * (1 + 0.08 * stratum) * (patch >= 5 ? 1.25 : 1));
 }
 
-function spawnBeside(cave: CaveState, ctx: Ctx, parent: Mob, id: string, ev: CaveEvent[]) {
-  if (cave.mobs.length >= 9) return;
+export function makeMob(cave: CaveState, ctx: Ctx, id: string, cell: number, awake = false): Mob {
+  const def = CREATURES[id];
+  const hp = def.boss ? wardenHp(id, cave.stratum, ctx.patch) : Math.round(def.hp * (1 + 0.27 * cave.depth) * (ctx.patch >= 1 ? 1.15 : 1));
+  const atk = def.atk + (def.boss ? 0 : Math.floor(cave.depth / 3)) + (ctx.patch >= 8 ? 1 : 0);
+  return { uid: cave.nextUid++, id, cell, hp, maxHp: hp, atk, awake, stun: 0, poison: 0, docile: 0, cd: 0 };
+}
+
+function spawnBeside(cave: CaveState, ctx: Ctx, parent: Mob, id: string, ev: CaveEvent[]): Mob | undefined {
+  if (cave.mobs.length >= 9) return undefined;
   const c = freeBeside(cave, parent.cell);
-  if (c < 0) return;
+  if (c < 0) return undefined;
   const m = makeMob(cave, ctx, id, c, true);
   cave.mobs.push(m);
   ev.push({ t: 'spawn', uid: m.uid, id, cell: c });
+  return m;
 }
 
 function bite(cave: CaveState, ctx: Ctx, m: Mob, dmg: number, ev: CaveEvent[], melee: boolean) {
@@ -1003,6 +1010,36 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
         break;
       }
       case 'silence': chase(cave, ctx, m, ev); break;
+      case 'sergeant': drill(cave, ctx, m, ev); break;
+      case 'quorum': {
+        const others = cave.mobs.filter((x) => x !== m && x.id === m.id);
+        if (!others.length) {
+          if (++m.cd % 2) break;
+          const n = spawnBeside(cave, ctx, m, m.id, ev);
+          if (n) n.hp = n.maxHp = Math.ceil(n.maxHp / 2);
+        } else if (others.some((x) => manhattan(cave, x.cell, m.cell) <= 3)) chase(cave, ctx, m, ev);
+        else approach(cave, ctx, m, others.reduce((a, b) => (manhattan(cave, b.cell, m.cell) < manhattan(cave, a.cell, m.cell) ? b : a)).cell, def.move, ev);
+        break;
+      }
+      case 'boiler': {
+        const phase = m.cd++ % 4;
+        if (phase < 2) chase(cave, ctx, m, ev);
+        else if (phase === 2) { m.mark = m.hp; ev.push({ t: 'aim', uid: m.uid, cell: m.cell, text: 'BUILDING STEAM' }); }
+        else if ((m.mark ?? 0) - m.hp >= FIZZLE) ev.push({ t: 'aim', uid: m.uid, cell: m.cell, text: 'FIZZLED', id: 'fizzle' });
+        else {
+          const cells = steamCells(cave, m.cell);
+          ev.push({ t: 'beam', uid: m.uid, cells, id: 'steam' });
+          if (cells.includes(cave.pos)) bite(cave, ctx, m, 9, ev, false);
+        }
+        break;
+      }
+      case 'echo': {
+        const near = () => manhattan(cave, m.cell, cave.pos) <= def.range && lineOfSight(cave, m.cell, cave.pos);
+        if (!near() && !approach(cave, ctx, m, cave.pos, def.move, ev)) break;
+        const heard = (cave.played ?? 0) - 1;
+        if (near() && heard > 0) bite(cave, ctx, m, m.atk * heard, ev, false);
+        break;
+      }
       case 'root': {
         m.cd++;
         if (manhattan(cave, m.cell, cave.pos) <= def.range && lineOfSight(cave, m.cell, cave.pos)) bite(cave, ctx, m, m.atk + Math.floor(m.cd / 4), ev, false);
@@ -1019,6 +1056,62 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
       }
     }
   }
+}
+
+/** The Drill Sergeant walks until you are in a clear line, revs, and goes down that line on its next turn, wherever you are by then. */
+function drill(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
+  if (m.dir === undefined) {
+    const lane = () => [1, -1, cave.w, -cave.w].find((d) => laneCells(cave, m.cell, d).includes(cave.pos));
+    if (lane() === undefined && !approach(cave, ctx, m, cave.pos, CREATURES[m.id].move, ev)) return;
+    if (manhattan(cave, m.cell, cave.pos) === 1) bite(cave, ctx, m, m.atk, ev, true);
+    if (cave.phase !== 'play' || !cave.mobs.includes(m)) return;
+    m.dir = lane();
+    if (m.dir !== undefined) ev.push({ t: 'aim', uid: m.uid, cell: m.cell, text: 'REVVING' });
+    return;
+  }
+  const d = m.dir, from = m.cell, lane = laneCells(cave, m.cell, d);
+  m.dir = undefined;
+  ev.push({ t: 'beam', uid: m.uid, cells: lane, id: 'charge' });
+  let caught = false;
+  for (const v of lane) {
+    if (!free(cave, v)) break;
+    m.cell = v;
+    if (springSnare(cave, ctx, m, ev)) { caught = true; break; }
+  }
+  if (m.cell !== from) ev.push({ t: 'mobmove', uid: m.uid, cell: from, to: m.cell });
+  if (caught || !cave.mobs.includes(m)) return;
+  if (lane.includes(cave.pos)) return bite(cave, ctx, m, 8, ev, true);
+  const wall = step(cave, m.cell, d);
+  if (wall >= 0 && !relayAt(cave, wall)) digOut(cave, wall, ev);
+  m.stun = 1;
+  ev.push({ t: 'stun', uid: m.uid, cell: m.cell });
+}
+
+/** The next cell in a straight line, or -1 at the edge of the map. */
+function step(cave: CaveState, from: number, d: number): number {
+  const v = from + d;
+  if (v < 0 || v >= cave.cells.length) return -1;
+  return Math.abs(d) === 1 && Math.floor(v / cave.w) !== Math.floor(from / cave.w) ? -1 : v;
+}
+
+/** Where a charge would go: up to and including you, or up to whatever stops it. */
+function laneCells(cave: CaveState, from: number, d: number): number[] {
+  const out: number[] = [];
+  for (let v = step(cave, from, d); v >= 0; v = step(cave, v, d)) {
+    if (v !== cave.pos && !free(cave, v)) break;
+    out.push(v);
+    if (v === cave.pos) break;
+  }
+  return out;
+}
+
+/** Damage that stops the Boiler from bursting, and how many steps its steam carries. */
+const FIZZLE = 10, STEAM = 2;
+function steamCells(cave: CaveState, from: number): number[] {
+  const seen = new Map([[from, 0]]);
+  for (const [u, d] of seen) if (d < STEAM) for (const v of neighbors4(cave, u)) if (!seen.has(v) && walkable(cave, v)) seen.set(v, d + 1);
+  seen.delete(from);
+  return [...seen.keys()];
 }
 
 /** Row and column from a cell out to the first wall. */
@@ -1047,6 +1140,7 @@ function beginTurn(cave: CaveState, ctx: Ctx, rng: Rng, ev: CaveEvent[]) {
   cave.chain = {};
   cave.hitThisTurn = false;
   cave.techThisTurn = 0;
+  cave.played = 0;
   const raw = computeSignal(cave, ctx).bars[cave.pos];
   cave.energy = cave.maxEnergy + cave.nextEnergy;
   cave.steps = cave.maxSteps;
@@ -1144,7 +1238,7 @@ export function forecast(cave: CaveState, ctx: Ctx, at = cave.pos): Forecast {
     if (e.uid === undefined) continue;
     if (e.t === 'mobattack') get(e.uid).dmg += e.n ?? 0;
     else if (e.t === 'mobmove') get(e.uid).moves = true;
-    else if (e.t === 'aim') get(e.uid).note = 'aim';
+    else if (e.t === 'aim') { if (e.id !== 'fizzle') get(e.uid).note = 'aim'; }
     else if (e.t === 'beam') { get(e.uid).note = 'beam'; beam = e.cells ?? []; }
     else if (e.t === 'drain') get(e.uid).note = 'drain';
   }
@@ -1154,10 +1248,15 @@ export function forecast(cave: CaveState, ctx: Ctx, at = cave.pos): Forecast {
   return { damage: hp - c.hp, dark: Math.min(dark, Math.max(0, hp - c.hp)), dead: c.phase === 'dead', mobs, beam };
 }
 
-/** Cells the Auditor will sweep next turn if it is taking aim now. */
+/** Cells a warden will strike when you end the turn, if it has lined something up. */
 export function aimedCells(cave: CaveState): number[] {
-  const a = cave.mobs.find((m) => m.id === 'auditor' && m.cd % 4 === 3 && m.stun === 0);
-  return a ? beamCells(cave, a.cell) : [];
+  for (const m of cave.mobs) {
+    if (m.stun > 0) continue;
+    if (m.id === 'auditor' && m.cd % 4 === 3) return beamCells(cave, m.cell);
+    if (m.id === 'boiler' && m.cd % 4 === 3 && m.mark! - m.hp < FIZZLE) return steamCells(cave, m.cell);
+    if (m.id === 'sergeant' && m.dir !== undefined) return laneCells(cave, m.cell, m.dir);
+  }
+  return [];
 }
 
 /** Result of playing a card, without touching the real state. */

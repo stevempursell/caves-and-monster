@@ -2,7 +2,7 @@ import type { App } from './app';
 import type { CardInst, RunState } from '../core/types';
 import { CARDS, FAMILIES, cardText, cardCost, cardRange, partnersOf, partnerHeld, type Family } from '../core/content/cards';
 import { APPS, appText } from '../core/content/apps';
-import { CREATURES } from '../core/content/creatures';
+import { CREATURES, type CreatureDef } from '../core/content/creatures';
 import { STRATA } from '../core/content/strata';
 import { plan, CORE, stratumIndex, appLevel, fusionsIn } from '../core/run';
 import { iconURL, famURL, fuseURL } from '../render/icons';
@@ -150,12 +150,13 @@ export function lesson(app: App, id: keyof typeof LESSONS) {
   const m = modal(h('div', { class: 'lesson' }, LESSONS[id](), btn('Got it', () => m.close(), 'primary wide')));
 }
 
+export const hpText = (d: CreatureDef, hp = d.hp) => `${d.pack ? `${d.pack} × ` : ''}${hp} HP`;
 export function mobInfo(id: string, known = true) {
   const d = CREATURES[id];
   return h('div', { class: 'info-block' },
     h('div', { class: 'info-head' },
       h('img', { src: iconURL('mob', id, 96), alt: '' }),
-      h('div', null, h('b', null, d.name), h('small', null, `${d.hp} HP · hits for ${d.atk}${d.boss ? ' · Warden' : ''}`)),
+      h('div', null, h('b', null, d.name), h('small', null, `${hpText(d)} · hits for ${d.atk}${d.id === 'echo' ? ' a card' : ''}${d.boss ? ' · Warden' : ''}`)),
     ),
     h('p', null, d.text),
     known ? h('p', { class: 'flavor' }, d.note) : h('p', { class: 'muted' }, 'Photograph one with Snapshot to file a field-guide entry.'),
