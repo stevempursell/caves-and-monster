@@ -7,22 +7,22 @@ Files:
 
 | Path | What |
 |---|---|
-| `images/store-1.jpg` … `store-6.jpg` | Captioned App Store screenshots, 1320×2868 (6.9" iPhone) |
-| `images/raw-1.jpg` … `raw-7.jpg` | The screenshots used in them, without captions, 1320×2868 |
+| `images/store-1.jpg` … `store-7.jpg` | Captioned App Store screenshots, 1320×2868 (6.9" iPhone) |
+| `images/raw-1.jpg` … `raw-9.jpg` | The screenshots used in them, without captions, 1320×2868 |
 | `images/itch-cover.png` | itch.io cover, 1260×1000 (itch's 630×500 ratio at 2x) |
 | `images/social-card.png` | Link preview / social card, 1200×630 |
 | `images/key-art-1920x1080.png` | Wide key art for banners, video end cards, press |
 | `images/key-art-clean-1920x1080.png` | The same scene, centred, no words |
-| `images/gameplay.mp4` | 31 s of play across two caves, 880×1912, no sound. Not cut to App Preview spec |
-| `images/gameplay.gif` | 13 s fight from the same clip, 360 px wide, for posts and the itch page |
+| `images/gameplay.mp4` | 24 s, 880×1912, no sound: a fight, a card that pairs up, fusing Battering Run, using it, a warden. Not cut to App Preview spec |
+| `images/gameplay.gif` | 10 s from the same descent, 360 px wide: the fusion and its first use. For posts and the itch page |
 | `../docs/icon-1024.png` | App icon |
 
 Regenerate: `npm run build`, then `node tools/marketing/capture.mjs --seed=N` (stills into `marketing/raw/`,
-not committed) or `--seed=N --video=60` (a clip), pick stills into `images/raw-N.jpg`, then
-`node tools/marketing/render.mjs`.
+not committed), pick stills into `images/raw-N.jpg`, then `node tools/marketing/render.mjs`. For the clip and
+GIF, the commands are at the top of `tools/marketing/cut.sh`.
 
 All screenshots and the clip are unedited play of the web build in Chromium at iPhone 6.9" size, with the
-game's own test bot making the moves. None are from an iOS device. Check the screenshot sizes App Store
+game's own test bot making the moves. The clip has cuts but plays at true speed. None are from an iOS device. Check the screenshot sizes App Store
 Connect asks for at submission time; they change.
 
 ---
@@ -40,7 +40,7 @@ cards and a lamp that is running out.
 
 1. **Nothing is hidden once you can see it.** Creatures act the same way every time. The End Turn button
    tells you exactly what the turn will cost before you press it. When you lose, you can see why.
-2. **The lamp is the clock.** Stay to loot and the Light runs down. At zero, the dark starts taking HP.
+2. **The lamp is the clock.** Stay to loot and the Light runs down. At zero, the dark closes in from the edges.
 3. **Where you stand matters.** Old relays flood the caves with signal. Tech cards hit harder the more
    Bars you have and do nothing with none.
 4. **A place, not a dungeon.** A fungus commune that votes on everything, a ministry of basalt
@@ -128,7 +128,7 @@ A WORLD THAT WAS ALREADY BUSY
 • 28 data packets to recover. Read enough of them and you will work out what they have been trying to tell us.
 
 BUILD A DIFFERENT KIT EVERY DESCENT
-• 34 cards and 26 apps, from Pickaxe and Flare to Two-Factor, Airplane Mode and Bat Courier.
+• 48 cards and 27 apps, from Pickaxe and Flare to Two-Factor, Airplane Mode and Bat Courier.
 • 4 explorers with different starting kits.
 • 8 Pressure levels, a daily descent, and an endless mode once you have seen the bottom.
 
@@ -188,7 +188,7 @@ Your phone has full signal. The only way out is down.
 
 ### What is in it
 
-- 34 cards and 26 passive apps (Two-Factor, Airplane Mode, Bat Courier…)
+- 48 cards and 27 passive apps (Two-Factor, Airplane Mode, Bat Courier…)
 - 13 creatures, 5 of them wardens with their own rules
 - 5 strata, 10 kinds of cave, 12 encounters with the locals
 - 4 explorers, 8 Pressure levels, a daily descent, endless mode
@@ -204,16 +204,17 @@ with mouse or touch. Progress is saved in your browser.
 
 ## 5. Screenshot captions
 
-These are the captions on `store-1.jpg` … `store-6.jpg`, in store order.
+These are the captions on `store-1.jpg` … `store-7.jpg`, in store order.
 
 | # | Caption | Shows |
 |---|---|---|
-| 1 | The only way out is down | A fight in an early cave |
+| 1 | The only way out is down | A fight in the Magma Ministry |
 | 2 | See every hit before it lands | A selected card with its targets and the turn forecast |
-| 3 | Fight where the signal is | Lit relays, Bars, a Tech card |
-| 4 | Build a kit from 34 cards and 26 apps | The Bazaar |
-| 5 | Five wardens are waiting | A warden cave |
-| 6 | Meet the neighbours | An encounter (the Toll Mole) and the Warm Spring |
+| 3 | Fuse two cards into one | The Fuse sheet at the Bazaar |
+| 4 | Build a deck from 48 cards and 27 apps | The Bazaar, and choosing an app after a cave |
+| 5 | Fight where the signal is | Lit relays, Bars, Tech and fused cards |
+| 6 | Five wardens are waiting | A warden cave |
+| 7 | Meet the neighbours | Two encounters: the Toll Mole, and Pip |
 
 ---
 
@@ -248,7 +249,7 @@ Your lamp burns down one notch a turn.
 
 You can leave now with what you have. Or you can go and open that cache.
 
-At zero the dark takes 1 HP. Then 2. Then 3.
+At zero the dark comes in from the edges, one ring a turn. Don't be standing in it.
 ```
 
 **The apps** (text only, or with `store-4.jpg`)
@@ -310,7 +311,7 @@ three steps, three energy and five cards a turn, with a lamp that burns down as 
 behave predictably and the game shows the exact cost of ending each turn. Ancient relays flood the caves
 with signal that powers part of your deck. A descent is thirteen caves across five strata.
 
-**Fact list.** 34 cards · 26 apps · 13 creatures including 5 wardens · 5 strata · 10 cave types ·
+**Fact list.** 48 cards · 27 apps · 13 creatures including 5 wardens · 5 strata · 10 cave types ·
 12 encounters · 4 explorers · 8 Pressure levels · daily descent · endless mode · 28 lore packets ·
 offline, no account.
 
@@ -331,7 +332,7 @@ Built from `gameplay.mp4` plus text cards. No voice-over needed.
 | 3–9 s | Walking into a dark cave, creatures waking | *Something was expecting you.* |
 | 9–15 s | Selecting a card, targets light up, forecast on End Turn | *See every hit before it lands.* |
 | 15–20 s | Switching on a relay, Bars rise, a Tech card lands | *Fight where the signal is.* |
-| 20–25 s | Quick cuts: reward choice, Bazaar, a warden | *34 cards. 26 apps. 5 wardens.* |
+| 20–25 s | Quick cuts: reward choice, Bazaar, a warden | *48 cards. 27 apps. 5 wardens.* |
 | 25–30 s | Key art with logo | *DIMWIT. The only way out is down.* |
 
 ---

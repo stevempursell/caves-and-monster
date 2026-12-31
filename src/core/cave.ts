@@ -3,16 +3,16 @@
 import type { CardInst, CaveState, Deploy, DeployKind, Mob, Relay } from './types';
 import { Rng } from './rng';
 import type { CaveGen } from './gen';
-import { CARDS, cardCost, cardRange, cardV } from './content/cards';
+import { CARDS, FAMILIES, cardCost, cardRange, cardV } from './content/cards';
 import { CREATURES } from './content/creatures';
-import { computeSignal, manhattan, neighbors4, type Ctx, type SignalResult } from './signal';
+import { at, computeSignal, lvl, manhattan, neighbors4, type Ctx, type SignalResult } from './signal';
 
 /** Loose event record for the UI to animate. */
 export interface CaveEvent {
   t:
     | 'move' | 'reveal' | 'wake' | 'pickup' | 'relay' | 'hit' | 'kill' | 'hurt' | 'block' | 'heal' | 'draw'
     | 'stun' | 'push' | 'poison' | 'docile' | 'deploy' | 'expire' | 'mobmove' | 'mobattack' | 'spawn' | 'dig'
-    | 'beam' | 'aim' | 'photo' | 'backup' | 'light' | 'gain' | 'drain' | 'won' | 'dead' | 'lore' | 'text';
+    | 'beam' | 'aim' | 'photo' | 'backup' | 'light' | 'gain' | 'drain' | 'won' | 'dead' | 'lore' | 'text' | 'dark' | 'cleared' | 'hat';
   cell?: number;
   to?: number;
   n?: number;
@@ -53,7 +53,39 @@ export function free(cave: CaveState, cell: number): boolean {
 
 export function exitOpen(cave: CaveState): boolean {
   if (cave.exit < 0) return false;
-  return cave.quirk !== 'gate' || cave.relays.every((r) => r.on);
+  return cave.quirk !== 'gate' || !!cave.unsealed || cave.relays.every((r) => r.on);
+}
+/** Somewhere you could leave from: the way down once it is open, or the hole the last creature left. */
+export function wayDown(cave: CaveState, cell = cave.pos): boolean {
+  return cell === cave.hole || (cell === cave.exit && exitOpen(cave));
+}
+
+/** How many squares in from the edge of the map a cell is. */
+const ringOf = (cave: CaveState, cell: number) => {
+  const x = cell % cave.w, y = Math.floor(cell / cave.w);
+  return Math.min(x, y, cave.w - 1 - x, cave.h - 1 - y);
+};
+/** Turns the dark takes to swallow the whole map. */
+export const darkRings = (cave: CaveState) => Math.ceil(Math.min(cave.w, cave.h) / 2);
+
+/** Swallowed by the dark, which closes in by one ring for every turn the lamp has been out. */
+export function inDark(cave: CaveState, cell: number, turns = cave.darkTurns): boolean {
+  if (turns <= 0 || ringOf(cave, cell) >= turns) return false;
+  // daylight of a sort comes up through the hole
+  return cave.hole === undefined || manhattan(cave, cell, cave.hole) > 1;
+}
+/** HP a dark square costs to walk into. */
+const darkStep = (cave: CaveState, ctx: Ctx, cell: number) => (inDark(cave, cell) && !ctx.apps.has('darkmode') ? 1 : 0);
+/** HP a dark square costs to end a turn in: 1, then more each turn once there is no light left anywhere. */
+export function darkBite(cave: CaveState, ctx: Ctx, cell = cave.pos): number {
+  if (!inDark(cave, cell)) return 0;
+  return lvl(ctx, 'darkmode') >= 2 ? 1 : Math.max(1, cave.darkTurns - darkRings(cave) + 1);
+}
+/** More lamp oil. If the dark is already closing in, it is also pushed back a ring. */
+function addLight(cave: CaveState, n: number, ev: CaveEvent[]) {
+  cave.light += n;
+  if (cave.darkTurns > 0) cave.darkTurns--;
+  ev.push({ t: 'light', n });
 }
 
 export function lineOfSight(cave: CaveState, a: number, b: number): boolean {
@@ -76,54 +108,72 @@ export function lineOfSight(cave: CaveState, a: number, b: number): boolean {
 /** Bars where you stand, with everything that modifies them. Tech needs at least 1. */
 export function playerBars(cave: CaveState, ctx: Ctx, sig?: SignalResult): number {
   let b = (sig ?? computeSignal(cave, ctx)).bars[cave.pos];
-  if (b > 0 && ctx.apps.has('unlimited')) b += 1;
-  if (b === 0 && ctx.apps.has('roaming')) b = 1;
+  const plan = lvl(ctx, 'unlimited');
+  if (plan && b >= (plan === 1 ? 2 : 1)) b += plan === 3 ? 2 : 1;
+  if (b === 0) b = lvl(ctx, 'roaming');
   if (ctx.explorer === 'cantor') b += 1;
   return Math.min(MAX_BARS, b + cave.boost);
 }
 
 export function visionRadius(cave: CaveState, ctx: Ctx): number {
   if (cave.light <= 0) return DARK_VISION;
-  return 2 + (ctx.apps.has('torch') ? 1 : 0);
+  return 2 + lvl(ctx, 'torch');
 }
 
-function enterCost(cave: CaveState, ctx: Ctx, cell: number): number {
-  return cave.cells[cell].moss && ctx.explorer !== 'surveyor' ? 2 : 1;
+function enterCost(cave: CaveState, cell: number): number {
+  return cave.cells[cell].moss ? 2 : 1;
 }
 
 export interface Reach {
+  /** Steps to get there */
   cost: Map<number, number>;
-  prev: Map<number, number>;
+  /** the cells walked, in order */
+  path: Map<number, number[]>;
+  /** HP the dark takes on the way */
+  hurt: Map<number, number>;
 }
 
-/** Cells you can walk to with the Steps you have left. */
+/** Cells you can walk to with the Steps you have left, by the way that costs the least HP, then the fewest Steps. */
 export function reachable(cave: CaveState, ctx: Ctx, budget = cave.steps): Reach {
-  const cost = new Map<number, number>([[cave.pos, 0]]);
-  const prev = new Map<number, number>();
-  const open = [cave.pos];
-  while (open.length) {
-    open.sort((a, b) => cost.get(a)! - cost.get(b)!);
-    const u = open.shift()!;
-    for (const v of neighbors4(cave, u)) {
-      if (!free(cave, v) || !cave.cells[v].seen) continue;
-      const c = cost.get(u)! + enterCost(cave, ctx, v);
-      if (c > budget || (cost.has(v) && cost.get(v)! <= c)) continue;
-      cost.set(v, c);
-      prev.set(v, u);
-      open.push(v);
+  interface Way { cell: number; steps: number; hurt: number; from?: Way }
+  const best = new Map<number, Way>();
+  // the ways that take exactly `k` Steps, for every k; a longer way is kept only if it hurts less
+  const at: Map<number, Way>[] = Array.from({ length: budget + 1 }, () => new Map());
+  at[0].set(cave.pos, { cell: cave.pos, steps: 0, hurt: 0 });
+  for (let k = 0; k <= budget; k++) {
+    for (const w of at[k].values()) {
+      const b = best.get(w.cell);
+      if (b && b.hurt <= w.hurt) continue;
+      best.set(w.cell, w);
+      for (const v of neighbors4(cave, w.cell)) {
+        if (!free(cave, v) || !cave.cells[v].seen) continue;
+        const steps = k + enterCost(cave, v);
+        if (steps > budget) continue;
+        const n: Way = { cell: v, steps, hurt: w.hurt + darkStep(cave, ctx, v), from: w };
+        const o = at[steps].get(v);
+        if (!o || n.hurt < o.hurt) at[steps].set(v, n);
+      }
     }
   }
-  return { cost, prev };
+  const out: Reach = { cost: new Map(), path: new Map(), hurt: new Map() };
+  for (const [cell, w] of best) {
+    const path: number[] = [];
+    for (let x: Way = w; x.from; x = x.from) path.unshift(x.cell);
+    out.cost.set(cell, w.steps);
+    out.path.set(cell, path);
+    out.hurt.set(cell, w.hurt);
+  }
+  return out;
 }
 
-export type TapAction = { kind: 'move'; cost: number } | { kind: 'relay'; cost: number } | { kind: 'geode'; cost: number };
+export type TapAction = { kind: 'move'; cost: number; hurt: number } | { kind: 'relay'; cost: number } | { kind: 'geode'; cost: number };
 
 /** What tapping each cell would do right now (no card selected). */
 export function tapActions(cave: CaveState, ctx: Ctx): Map<number, TapAction> {
   const out = new Map<number, TapAction>();
   if (cave.phase !== 'play') return out;
   const r = reachable(cave, ctx);
-  for (const [cell, cost] of r.cost) if (cell !== cave.pos) out.set(cell, { kind: 'move', cost });
+  for (const [cell, cost] of r.cost) if (cell !== cave.pos) out.set(cell, { kind: 'move', cost, hurt: r.hurt.get(cell)! });
   for (const v of neighbors4(cave, cave.pos)) {
     const rl = relayAt(cave, v);
     if (rl && !rl.on && cave.steps >= 1) out.set(v, { kind: 'relay', cost: 1 });
@@ -198,6 +248,7 @@ export function drawCards(cave: CaveState, rng: Rng, n: number, ev?: CaveEvent[]
 // ---------------------------------------------------------------- damage
 
 function armorOf(cave: CaveState, m: Mob): number {
+  if (m.id === 'sergeant' && m.stun > 0) return 0;
   if (m.id === 'root') return 3 * cave.relays.filter((r) => !r.on).length;
   return CREATURES[m.id].armor ?? 0;
 }
@@ -205,13 +256,17 @@ function armorOf(cave: CaveState, m: Mob): number {
 function killMob(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
   cave.mobs = cave.mobs.filter((x) => x !== m);
   const def = CREATURES[m.id];
-  const loot = def.loot + (ctx.apps.has('filter') && def.loot > 0 ? 1 : 0);
+  const loot = def.loot + (def.loot > 0 ? lvl(ctx, 'filter') : 0);
   cave.found += loot;
   cave.kills++;
   ev.push({ t: 'kill', uid: m.uid, id: m.id, cell: m.cell, n: loot });
-  if (def.boss) {
+  if (def.boss && !cave.mobs.some((x) => CREATURES[x.id].boss)) {
     cave.phase = 'won';
     ev.push({ t: 'won' });
+  } else if (!cave.boss && !cave.mobs.length && cave.phase === 'play') {
+    // the floor gives way under the last of them
+    cave.hole = m.cell;
+    ev.push({ t: 'cleared', cell: m.cell });
   }
 }
 
@@ -219,9 +274,10 @@ function killMob(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
 export function hitMob(cave: CaveState, ctx: Ctx, m: Mob, dmg: number, ev: CaveEvent[], attack = true, sig?: SignalResult): number {
   if (!cave.mobs.includes(m)) return 0;
   if (attack) {
-    if (ctx.apps.has('streak')) dmg += Math.min(4, cave.kills);
-    if (ctx.apps.has('darkmode') && cave.light <= 0) dmg += 3;
-    if (ctx.apps.has('fivebars') && playerBars(cave, ctx, sig) >= 5) dmg *= 2;
+    dmg += cave.might ?? 0;
+    dmg += Math.min(at(ctx, 'streak', [2, 4, 6]), cave.kills);
+    if (cave.light <= 0) dmg += at(ctx, 'darkmode', [2, 3]);
+    if (ctx.apps.has('fivebars') && playerBars(cave, ctx, sig) >= 5) dmg *= at(ctx, 'fivebars', [1.5, 2]);
     dmg = Math.max(1, dmg - armorOf(cave, m));
   }
   dmg = Math.max(0, Math.round(dmg));
@@ -232,11 +288,22 @@ export function hitMob(cave: CaveState, ctx: Ctx, m: Mob, dmg: number, ev: CaveE
   return dmg;
 }
 
+function poisonMob(cave: CaveState, ctx: Ctx, m: Mob, n: number, ev: CaveEvent[]) {
+  if (n <= 0 || !cave.mobs.includes(m)) return;
+  n += lvl(ctx, 'culture') + (ctx.explorer === 'forager' ? 1 : 0);
+  m.poison += n;
+  m.awake = true;
+  ev.push({ t: 'poison', uid: m.uid, cell: m.cell, n });
+}
+
+/** Wardens cannot be shoved about or stunned, except those that come in numbers. */
+const steady = (m: Mob) => !!CREATURES[m.id].boss && !CREATURES[m.id].pack;
+
 function stunMob(cave: CaveState, ctx: Ctx, m: Mob, turns: number, ev: CaveEvent[]) {
-  if (CREATURES[m.id].boss || !cave.mobs.includes(m)) return;
+  if (steady(m) || !cave.mobs.includes(m)) return;
   m.stun = Math.max(m.stun, turns);
   ev.push({ t: 'stun', uid: m.uid, cell: m.cell });
-  if (ctx.apps.has('strobe')) hitMob(cave, ctx, m, 3, ev, false);
+  if (ctx.apps.has('strobe')) hitMob(cave, ctx, m, at(ctx, 'strobe', [2, 3, 5]), ev, false);
 }
 
 function springSnare(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]): boolean {
@@ -251,7 +318,7 @@ function springSnare(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]): boolea
 
 /** Push a creature directly away from `from`. Returns true if it slammed into something. */
 function pushMob(cave: CaveState, ctx: Ctx, m: Mob, from: number, dist: number, slam: number, ev: CaveEvent[]): boolean {
-  if (CREATURES[m.id].boss) return false;
+  if (steady(m)) return false;
   const dx = (m.cell % cave.w) - (from % cave.w), dy = Math.floor(m.cell / cave.w) - Math.floor(from / cave.w);
   const sx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0, sy = sx === 0 ? Math.sign(dy) : 0;
   const start = m.cell;
@@ -275,18 +342,28 @@ function pushMob(cave: CaveState, ctx: Ctx, m: Mob, from: number, dist: number, 
 export function hurt(cave: CaveState, ctx: Ctx, dmg: number, ev: CaveEvent[], o: { by?: Mob; melee?: boolean; pierce?: boolean; cause: string }) {
   if (cave.phase !== 'play' || dmg <= 0) return;
   if (!o.pierce) {
-    if (ctx.apps.has('twofactor') && !cave.hitThisTurn) dmg = Math.max(0, dmg - 2);
+    if (!cave.hitThisTurn) dmg = Math.max(0, dmg - lvl(ctx, 'twofactor'));
     cave.hitThisTurn = true;
     const b = Math.min(cave.block, dmg);
     cave.block -= b;
     dmg -= b;
     if (b) ev.push({ t: 'block', n: b });
+    // whatever Block did not stop
+    if (dmg > 0 && cave.hat) {
+      cave.hat = false;
+      ev.push({ t: 'hat', n: dmg });
+      dmg = 0;
+    }
   }
   if (dmg > 0) {
     cave.hp -= dmg;
     ev.push({ t: 'hurt', n: dmg, cell: o.by?.cell, text: o.cause });
   }
-  if (o.by && o.melee && ctx.apps.has('autoreply') && cave.mobs.includes(o.by)) hitMob(cave, ctx, o.by, 3, ev, false);
+  if (o.by && o.melee) {
+    if (cave.spines) poisonMob(cave, ctx, o.by, cave.spines, ev);
+    if (cave.thorns) hitMob(cave, ctx, o.by, cave.thorns, ev, false);
+    if (ctx.apps.has('autoreply') && cave.mobs.includes(o.by)) hitMob(cave, ctx, o.by, at(ctx, 'autoreply', [2, 3, 5]), ev, false);
+  }
   if (cave.hp <= 0) {
     if (ctx.apps.has('backup') && !cave.backupUsed) {
       cave.backupUsed = true;
@@ -311,15 +388,18 @@ function heal(cave: CaveState, n: number, ev: CaveEvent[]) {
 export function switchRelay(cave: CaveState, ctx: Ctx, rng: Rng, r: Relay, ev: CaveEvent[]) {
   if (r.on) return;
   r.on = true;
+  // once open, a sealed shaft stays open, whatever the dark does to the relays
+  if (cave.relays.every((x) => x.on)) cave.unsealed = true;
   ev.push({ t: 'relay', cell: r.cell, on: true });
   illuminate(cave, r.cell, 2, ev);
   if (ctx.apps.has('admin')) {
-    cave.block += 4;
-    ev.push({ t: 'gain', text: '+4 Block' });
-    drawCards(cave, rng, 1, ev);
+    const n = at(ctx, 'admin', [3, 5, 5]);
+    cave.block += n;
+    ev.push({ t: 'gain', text: `+${n} Block` });
+    if (lvl(ctx, 'admin') >= 3) drawCards(cave, rng, 1, ev);
   }
   if (ctx.apps.has('push')) {
-    for (const m of [...cave.mobs]) if (manhattan(cave, m.cell, r.cell) <= 3) hitMob(cave, ctx, m, 5, ev, false);
+    for (const m of [...cave.mobs]) if (manhattan(cave, m.cell, r.cell) <= 3) hitMob(cave, ctx, m, at(ctx, 'push', [3, 5, 8]), ev, false);
   }
 }
 
@@ -340,6 +420,8 @@ function digOut(cave: CaveState, cell: number, ev: CaveEvent[]) {
 }
 
 function arrive(cave: CaveState, ctx: Ctx, rng: Rng, ev: CaveEvent[]): boolean {
+  hurt(cave, ctx, darkStep(cave, ctx, cave.pos), ev, { pierce: true, cause: 'the dark' });
+  if (cave.phase !== 'play') return true;
   const c = cave.cells[cave.pos];
   if (c.poi === 'cache') {
     const q = 5 + rng.int(0, 3) + cave.stratum;
@@ -348,11 +430,12 @@ function arrive(cave: CaveState, ctx: Ctx, rng: Rng, ev: CaveEvent[]): boolean {
     ev.push({ t: 'pickup', id: 'cache', cell: cave.pos, n: q });
   } else if (c.poi === 'packet') {
     c.poi = undefined;
-    const q = 2 + (ctx.apps.has('journal') ? 3 : 0);
+    const notes = at(ctx, 'journal', [2, 3, 5]);
+    const q = 2 + notes;
     cave.found += q;
     ev.push({ t: 'pickup', id: 'packet', cell: cave.pos, n: q });
     ev.push({ t: 'lore', cell: cave.pos });
-    if (ctx.apps.has('journal')) heal(cave, 3, ev);
+    if (notes) heal(cave, notes, ev);
   } else if (c.poi === 'spring') {
     c.poi = undefined;
     ev.push({ t: 'pickup', id: 'spring', cell: cave.pos });
@@ -364,7 +447,7 @@ function arrive(cave: CaveState, ctx: Ctx, rng: Rng, ev: CaveEvent[]): boolean {
       ev.push({ t: 'pickup', id: 'local', cell: cave.pos, text: 'A local presses a hot dumpling into your hands.' });
       heal(cave, 4, ev);
     } else if (roll === 1) {
-      cave.light += 3;
+      addLight(cave, 3, ev);
       ev.push({ t: 'pickup', id: 'local', cell: cave.pos, text: 'A local tops up your lamp. “You people and your eyes.” +3 Light' });
     } else if (roll === 2) {
       ev.push({ t: 'pickup', id: 'local', cell: cave.pos, text: 'A local draws you a map in the dust and charges nothing.' });
@@ -400,12 +483,10 @@ export function tapCell(cave: CaveState, ctx: Ctx, rng: Rng, cell: number): ActR
     digOut(cave, cell, ev);
     lookAround(cave, cave.pos, visionRadius(cave, ctx), ev);
   } else {
-    const r = reachable(cave, ctx);
-    const path: number[] = [];
-    for (let c = cell; c !== cave.pos; c = r.prev.get(c)!) path.unshift(c);
+    const path = reachable(cave, ctx).path.get(cell)!;
     const walked: number[] = [];
     for (const c of path) {
-      cave.steps -= enterCost(cave, ctx, c);
+      cave.steps -= enterCost(cave, c);
       cave.pos = c;
       cave.stepsTaken++;
       walked.push(c);
@@ -462,6 +543,7 @@ export function validTargets(cave: CaveState, ctx: Ctx, card: CardInst, sig?: Si
     case 'relay':
       for (const r of cave.relays) if (!r.on && cave.cells[r.cell].seen) out.push(r.cell);
       break;
+    case 'linemob':
     case 'line':
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         let x = cave.pos % cave.w, y = Math.floor(cave.pos / cave.w);
@@ -471,7 +553,7 @@ export function validTargets(cave: CaveState, ctx: Ctx, card: CardInst, sig?: Si
           const v = y * cave.w + x;
           if (mobAt(cave, v)) { out.push(v); break; }
           if (!free(cave, v) || !cave.cells[v].seen) break;
-          out.push(v);
+          if (def.target === 'line') out.push(v);
         }
       }
       break;
@@ -483,14 +565,46 @@ export function cardBlocked(cave: CaveState, ctx: Ctx, card: CardInst, sig?: Sig
   if (cave.phase !== 'play') return 'The cave is done.';
   if (cardCost(card.id, card.up) > cave.energy) return 'Not enough Energy.';
   if (CARDS[card.id].type === 'tech' && playerBars(cave, ctx, sig) < 1) return 'No signal here. Tech needs at least 1 Bar.';
+  if (card.id === 'oil' && cave.light < 1) return 'No Light left to burn.';
   if (needsTarget(card.id) && !validTargets(cave, ctx, card, sig).length) return 'Nothing in reach to use it on.';
   return null;
 }
 
 function deploy(cave: CaveState, ctx: Ctx, kind: DeployKind, cell: number, life: number, v: number, ev: CaveEvent[]) {
-  const bonus = ctx.apps.has('hotspothero') && kind !== 'snare' ? 2 : 0;
+  const bonus = kind !== 'snare' ? lvl(ctx, 'hotspothero') : 0;
   cave.deploys.push({ uid: cave.nextUid++, kind, cell, life: life + bonus, v });
   ev.push({ t: 'deploy', id: kind, cell });
+}
+
+/** Is `c` on the same side of `from` as `target`, along a row or column? */
+function sameWay(cave: CaveState, from: number, target: number, c: number): boolean {
+  const s = (i: number) => [Math.sign((i % cave.w) - (from % cave.w)), Math.sign(Math.floor(i / cave.w) - Math.floor(from / cave.w))];
+  const [a, b] = s(target), [x, y] = s(c);
+  return a === x && b === y;
+}
+
+/** Where a sprint to `target` ends: on it, or on the cell before it if something is standing there. */
+function runUpTo(cave: CaveState, target: number, taken: boolean): number {
+  const dx = Math.sign((target % cave.w) - (cave.pos % cave.w)), dy = Math.sign(Math.floor(target / cave.w) - Math.floor(cave.pos / cave.w));
+  return taken ? target - dx - dy * cave.w : target;
+}
+
+/** Would playing this card now be the second of its family this turn? */
+export function chainReady(cave: CaveState, id: string): boolean {
+  return (cave.chain?.[CARDS[id].fam] ?? 0) === 1;
+}
+
+/** The second card of a family each turn sets off that family's bonus, just before the card itself. */
+function chain(cave: CaveState, ctx: Ctx, rng: Rng, id: string, ev: CaveEvent[]) {
+  const fam = CARDS[id].fam;
+  const go = chainReady(cave, id);
+  (cave.chain ??= {})[fam] = (cave.chain[fam] ?? 0) + 1;
+  if (!go) return;
+  ev.push({ t: 'text', id: 'chain', text: `${FAMILIES[fam].name} chain` });
+  if (fam === 'signal') cave.boost += 1;
+  else if (fam === 'force') cave.might = (cave.might ?? 0) + 2;
+  else if (fam === 'lamp') drawCards(cave, rng, 1, ev);
+  else for (const m of cave.mobs) if (m.poison > 0) poisonMob(cave, ctx, m, 1, ev);
 }
 
 function applyCard(cave: CaveState, ctx: Ctx, rng: Rng, card: CardInst, target: number, ev: CaveEvent[]) {
@@ -524,8 +638,7 @@ function applyCard(cave: CaveState, ctx: Ctx, rng: Rng, card: CardInst, target: 
     case 'firstaid': heal(cave, v, ev); break;
     case 'ration': heal(cave, v, ev); cave.steps += 1; break;
     case 'lantern':
-      cave.light += v;
-      ev.push({ t: 'light', n: v });
+      addLight(cave, v, ev);
       illuminate(cave, cave.pos, 3, ev);
       break;
     case 'snapshot':
@@ -556,8 +669,7 @@ function applyCard(cave: CaveState, ctx: Ctx, rng: Rng, card: CardInst, target: 
     case 'adrenaline': cave.energy += v; ev.push({ t: 'gain', text: `+${v} Energy` }); break;
     case 'battery': cave.nextEnergy += v; cave.nextDraw += 1; ev.push({ t: 'gain', text: 'Charged for next turn' }); break;
     case 'dash': {
-      const dx = Math.sign((target % cave.w) - (cave.pos % cave.w)), dy = Math.sign(Math.floor(target / cave.w) - Math.floor(cave.pos / cave.w));
-      const stop = m ? target - dx - dy * cave.w : target;
+      const stop = runUpTo(cave, target, !!m);
       if (stop !== cave.pos) {
         ev.push({ t: 'move', cells: [stop], id: 'dash' });
         cave.pos = stop;
@@ -567,10 +679,10 @@ function applyCard(cave: CaveState, ctx: Ctx, rng: Rng, card: CardInst, target: 
       break;
     }
     case 'sporebomb':
-      for (const x of near(target, 1)) { x.poison += v; x.awake = true; ev.push({ t: 'poison', uid: x.uid, cell: x.cell, n: v }); }
+      for (const x of near(target, 1)) poisonMob(cave, ctx, x, v, ev);
       break;
     case 'overgrowth':
-      for (const x of cave.mobs) if (x.awake) { x.poison = x.poison * 2 + v; ev.push({ t: 'poison', uid: x.uid, cell: x.cell, n: x.poison }); }
+      for (const x of cave.mobs) if (x.awake) poisonMob(cave, ctx, x, x.poison + v, ev);
       break;
     case 'translate': if (m) { m.docile = v; ev.push({ t: 'docile', uid: m.uid, cell: m.cell }); } break;
     case 'lens': cave.boost += v; ev.push({ t: 'gain', text: `+${v} Bars` }); break;
@@ -594,6 +706,123 @@ function applyCard(cave: CaveState, ctx: Ctx, rng: Rng, card: CardInst, target: 
       if (on) for (const x of [...cave.mobs]) if (x.awake) hitMob(cave, ctx, x, v * on, ev, true, sig);
       break;
     }
+    // ---- signal
+    case 'voicemail':
+      drawCards(cave, rng, v, ev);
+      if (bars >= 3) { cave.energy += 1; ev.push({ t: 'gain', text: '+1 Energy' }); }
+      break;
+    case 'broadcast':
+      illuminate(cave, cave.pos, bars + 1, ev);
+      for (const x of near(cave.pos, bars + 1)) hitMob(cave, ctx, x, v * bars, ev, true, sig);
+      break;
+    case 'laser': {
+      const cells = beamCells(cave, cave.pos).filter((c) => sameWay(cave, cave.pos, target, c) && manhattan(cave, c, cave.pos) <= cardRange(card.id, card.up));
+      ev.push({ t: 'beam', cells, id: 'laser' });
+      for (const x of [...cave.mobs]) if (cells.includes(x.cell)) hitMob(cave, ctx, x, v * bars, ev, true, sig);
+      break;
+    }
+    case 'wallofsound':
+      cave.block += v * bars;
+      ev.push({ t: 'gain', text: `+${v * bars} Block` });
+      for (const x of near(cave.pos, 2)) {
+        hitMob(cave, ctx, x, v * bars, ev, true, sig);
+        if (cave.mobs.includes(x)) pushMob(cave, ctx, x, cave.pos, 2, 0, ev);
+      }
+      break;
+    case 'celltower': deploy(cave, ctx, 'hotspot', target, 9, v, ev); drawCards(cave, rng, 1, ev); break;
+    case 'holdmusic':
+      for (const x of cave.mobs) if (sig.bars[x.cell] >= 1 && !CREATURES[x.id].boss) { x.docile = v; ev.push({ t: 'docile', uid: x.uid, cell: x.cell }); }
+      break;
+    // ---- force
+    case 'boulder': if (m) { hitMob(cave, ctx, m, v, ev, true, sig); if (cave.mobs.includes(m)) pushMob(cave, ctx, m, cave.pos, 2, 0, ev); } break;
+    case 'windup': cave.might = (cave.might ?? 0) + v; ev.push({ t: 'gain', text: `Attacks +${v}` }); break;
+    case 'fulltilt': cave.steps += v; cave.might = (cave.might ?? 0) + v; ev.push({ t: 'gain', text: `+${v} Steps, attacks +${v}` }); break;
+    case 'jackhammer':
+      if (m) hitMob(cave, ctx, m, v, ev, true, sig);
+      else {
+        const dx = (target % cave.w) - (cave.pos % cave.w), dy = Math.floor(target / cave.w) - Math.floor(cave.pos / cave.w);
+        for (let k = 1; k <= 3; k++) {
+          const x = (cave.pos % cave.w) + dx * k, y = Math.floor(cave.pos / cave.w) + dy * k;
+          if (x < 0 || y < 0 || x >= cave.w || y >= cave.h || relayAt(cave, y * cave.w + x)) break;
+          digOut(cave, y * cave.w + x, ev);
+        }
+        lookAround(cave, cave.pos, visionRadius(cave, ctx), ev);
+      }
+      break;
+    case 'bombsling':
+      ev.push({ t: 'beam', cells: cave.cells.map((_, i) => i).filter((i) => manhattan(cave, i, target) <= 1), id: 'blast' });
+      for (const x of near(target, 1)) hitMob(cave, ctx, x, v, ev, true, sig);
+      break;
+    case 'batteringrun': {
+      const stop = runUpTo(cave, target, !!m);
+      if (stop !== cave.pos) {
+        ev.push({ t: 'move', cells: [stop], id: 'dash' });
+        cave.pos = stop;
+        arrive(cave, ctx, rng, ev);
+      }
+      if (m) { hitMob(cave, ctx, m, v, ev, true, sig); if (cave.mobs.includes(m)) pushMob(cave, ctx, m, cave.pos, 3, 4, ev); }
+      break;
+    }
+    case 'grapple':
+      if (m) {
+        const spots = neighbors4(cave, cave.pos).filter((c) => free(cave, c));
+        if (!steady(m) && manhattan(cave, m.cell, cave.pos) > 1 && spots.length) {
+          const to = spots.reduce((a, b) => (manhattan(cave, b, m.cell) < manhattan(cave, a, m.cell) ? b : a));
+          ev.push({ t: 'push', uid: m.uid, cell: m.cell, to });
+          m.cell = to;
+        }
+        hitMob(cave, ctx, m, v, ev, true, sig);
+        stunMob(cave, ctx, m, 1, ev);
+      }
+      break;
+    // ---- lamp
+    case 'glowstick': illuminate(cave, target, 1, ev); drawCards(cave, rng, v, ev); break;
+    case 'highbeam': case 'burningglass': if (m) hitMob(cave, ctx, m, m.stun > 0 ? v * 2 : v, ev, true, sig); break;
+    case 'mirror': cave.block += v; cave.thorns = (cave.thorns ?? 0) + v; ev.push({ t: 'gain', text: `+${v} Block` }); break;
+    case 'stove': addLight(cave, v, ev); heal(cave, v, ev); break;
+    case 'hearth': addLight(cave, v, ev); heal(cave, v, ev); illuminate(cave, cave.pos, 3, ev); break;
+    case 'oil': cave.light -= 1; ev.push({ t: 'light', n: -1 }); if (m) hitMob(cave, ctx, m, v, ev, true, sig); break;
+    case 'blindguard':
+      cave.block += v;
+      ev.push({ t: 'gain', text: `+${v} Block` });
+      for (const x of near(cave.pos, 2)) stunMob(cave, ctx, x, 1, ev);
+      break;
+    case 'dynamo': drawCards(cave, rng, v, ev); cave.nextEnergy += 2; ev.push({ t: 'gain', text: 'Charged for next turn' }); break;
+    case 'selfiestand':
+      deploy(cave, ctx, 'decoy', target, v, 0, ev);
+      for (const x of near(target, 2)) stunMob(cave, ctx, x, 1, ev);
+      break;
+    // ---- spore
+    case 'dart': if (m) poisonMob(cave, ctx, m, v, ev); break;
+    case 'puffball': for (const x of near(cave.pos, 2)) poisonMob(cave, ctx, x, v, ev); break;
+    case 'mushroomcloud': for (const x of near(target, 2)) poisonMob(cave, ctx, x, v, ev); break;
+    case 'quillburst':
+      for (const x of near(cave.pos, 2)) { hitMob(cave, ctx, x, v, ev, true, sig); poisonMob(cave, ctx, x, v, ev); }
+      break;
+    case 'mosscloak': {
+      const n = v + 2 * cave.mobs.filter((x) => x.poison > 0).length;
+      cave.block += n;
+      ev.push({ t: 'gain', text: `+${n} Block` });
+      break;
+    }
+    case 'livingcoat': cave.block += v; cave.spines = (cave.spines ?? 0) + 4; ev.push({ t: 'gain', text: `+${v} Block` }); break;
+    case 'compost': {
+      const n = cave.hand.length + v;
+      cave.discard.push(...cave.hand);
+      cave.hand = [];
+      drawCards(cave, rng, n, ev);
+      break;
+    }
+    case 'properlunch': heal(cave, v, ev); cave.steps += 2; cave.energy += 1; break;
+    case 'leech': if (m) heal(cave, Math.min(v, m.poison), ev); break;
+    case 'harvest': case 'reaper':
+      if (m) {
+        const p = m.poison;
+        if (card.id === 'harvest') m.poison = 0;
+        hitMob(cave, ctx, m, p * v, ev, true, sig);
+        if (card.id === 'reaper' && !cave.mobs.includes(m)) heal(cave, 3, ev);
+      }
+      break;
   }
 }
 
@@ -607,6 +836,8 @@ export function playCard(cave: CaveState, ctx: Ctx, rng: Rng, handIdx: number, t
   const ev: CaveEvent[] = [];
   cave.energy -= cardCost(card.id, card.up);
   cave.hand.splice(handIdx, 1);
+  cave.played = (cave.played ?? 0) + 1;
+  chain(cave, ctx, rng, card.id, ev);
   applyCard(cave, ctx, rng, card, target, ev);
   if (def.type === 'tech') {
     cave.techThisTurn++;
@@ -617,7 +848,7 @@ export function playCard(cave: CaveState, ctx: Ctx, rng: Rng, handIdx: number, t
       }
     }
   }
-  (def.exhaust ? cave.exhausted : cave.discard).push(card);
+  (def.exhaust ? cave.exhausted : (cave.spent ??= [])).push(card);
   return { ok: true, events: ev };
 }
 
@@ -675,23 +906,26 @@ function freeBeside(cave: CaveState, cell: number): number {
   return opts.reduce((a, b) => (manhattan(cave, b, cave.pos) < manhattan(cave, a, cave.pos) ? b : a));
 }
 
-export function makeMob(cave: CaveState, ctx: Ctx, id: string, cell: number, awake = false): Mob {
-  const def = CREATURES[id];
-  const scale = def.boss ? 1 : 1 + 0.15 * cave.depth;
-  let hp = def.hp * scale;
-  if (ctx.patch >= 1 && !def.boss) hp *= 1.15;
-  if (ctx.patch >= 5 && def.boss) hp *= 1.25;
-  const atk = def.atk + (def.boss ? 0 : Math.floor(cave.depth / 3)) + (ctx.patch >= 8 ? 1 : 0);
-  return { uid: cave.nextUid++, id, cell, hp: Math.round(hp), maxHp: Math.round(hp), atk, awake, stun: 0, poison: 0, docile: 0, cd: 0 };
+/** The deeper the region, the more your deck is expected to have become. */
+export function wardenHp(id: string, stratum: number, patch: number): number {
+  return Math.round(CREATURES[id].hp * (1 + 0.08 * stratum) * (patch >= 5 ? 1.25 : 1));
 }
 
-function spawnBeside(cave: CaveState, ctx: Ctx, parent: Mob, id: string, ev: CaveEvent[]) {
-  if (cave.mobs.length >= 9) return;
+export function makeMob(cave: CaveState, ctx: Ctx, id: string, cell: number, awake = false): Mob {
+  const def = CREATURES[id];
+  const hp = def.boss ? wardenHp(id, cave.stratum, ctx.patch) : Math.round(def.hp * (1 + 0.27 * cave.depth) * (ctx.patch >= 1 ? 1.15 : 1));
+  const atk = def.atk + (def.boss ? 0 : Math.floor(cave.depth / 3)) + (ctx.patch >= 8 ? 1 : 0);
+  return { uid: cave.nextUid++, id, cell, hp, maxHp: hp, atk, awake, stun: 0, poison: 0, docile: 0, cd: 0 };
+}
+
+function spawnBeside(cave: CaveState, ctx: Ctx, parent: Mob, id: string, ev: CaveEvent[]): Mob | undefined {
+  if (cave.mobs.length >= 9) return undefined;
   const c = freeBeside(cave, parent.cell);
-  if (c < 0) return;
+  if (c < 0) return undefined;
   const m = makeMob(cave, ctx, id, c, true);
   cave.mobs.push(m);
   ev.push({ t: 'spawn', uid: m.uid, id, cell: c });
+  return m;
 }
 
 function bite(cave: CaveState, ctx: Ctx, m: Mob, dmg: number, ev: CaveEvent[], melee: boolean) {
@@ -719,7 +953,7 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
     const def = CREATURES[m.id];
     if (m.poison > 0) {
       hitMob(cave, ctx, m, m.poison, ev, false);
-      if (ctx.explorer !== 'forager' || cave.turn % 2 === 0) m.poison--;
+      m.poison--;
       if (!cave.mobs.includes(m)) continue;
     }
     if (m.stun > 0) { m.stun--; continue; }
@@ -760,8 +994,8 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
         break;
       case 'bloom':
         m.cd++;
-        if (manhattan(cave, m.cell, cave.pos) <= def.range) bite(cave, ctx, m, m.atk, ev, false);
-        if (m.cd % 2 === 0) spawnBeside(cave, ctx, m, 'sporeling', ev);
+        if (manhattan(cave, m.cell, cave.pos) <= def.range && lineOfSight(cave, m.cell, cave.pos)) bite(cave, ctx, m, m.atk, ev, false);
+        if (m.cd % 3 === 0) spawnBeside(cave, ctx, m, 'sporeling', ev);
         break;
       case 'auditor': {
         const phase = m.cd % 4;
@@ -776,6 +1010,36 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
         break;
       }
       case 'silence': chase(cave, ctx, m, ev); break;
+      case 'sergeant': drill(cave, ctx, m, ev); break;
+      case 'quorum': {
+        const others = cave.mobs.filter((x) => x !== m && x.id === m.id);
+        if (!others.length) {
+          if (++m.cd % 2) break;
+          const n = spawnBeside(cave, ctx, m, m.id, ev);
+          if (n) n.hp = n.maxHp = Math.ceil(n.maxHp / 2);
+        } else if (others.some((x) => manhattan(cave, x.cell, m.cell) <= 3)) chase(cave, ctx, m, ev);
+        else approach(cave, ctx, m, others.reduce((a, b) => (manhattan(cave, b.cell, m.cell) < manhattan(cave, a.cell, m.cell) ? b : a)).cell, def.move, ev);
+        break;
+      }
+      case 'boiler': {
+        const phase = m.cd++ % 4;
+        if (phase < 2) chase(cave, ctx, m, ev);
+        else if (phase === 2) { m.mark = m.hp; ev.push({ t: 'aim', uid: m.uid, cell: m.cell, text: 'BUILDING STEAM' }); }
+        else if ((m.mark ?? 0) - m.hp >= FIZZLE) ev.push({ t: 'aim', uid: m.uid, cell: m.cell, text: 'FIZZLED', id: 'fizzle' });
+        else {
+          const cells = steamCells(cave, m.cell);
+          ev.push({ t: 'beam', uid: m.uid, cells, id: 'steam' });
+          if (cells.includes(cave.pos)) bite(cave, ctx, m, 9, ev, false);
+        }
+        break;
+      }
+      case 'echo': {
+        const near = () => manhattan(cave, m.cell, cave.pos) <= def.range && lineOfSight(cave, m.cell, cave.pos);
+        if (!near() && !approach(cave, ctx, m, cave.pos, def.move, ev)) break;
+        const heard = (cave.played ?? 0) - 1;
+        if (near() && heard > 0) bite(cave, ctx, m, m.atk * heard, ev, false);
+        break;
+      }
       case 'root': {
         m.cd++;
         if (manhattan(cave, m.cell, cave.pos) <= def.range && lineOfSight(cave, m.cell, cave.pos)) bite(cave, ctx, m, m.atk + Math.floor(m.cd / 4), ev, false);
@@ -792,6 +1056,62 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
       }
     }
   }
+}
+
+/** The Drill Sergeant walks until you are in a clear line, revs, and goes down that line on its next turn, wherever you are by then. */
+function drill(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
+  if (m.dir === undefined) {
+    const lane = () => [1, -1, cave.w, -cave.w].find((d) => laneCells(cave, m.cell, d).includes(cave.pos));
+    if (lane() === undefined && !approach(cave, ctx, m, cave.pos, CREATURES[m.id].move, ev)) return;
+    if (manhattan(cave, m.cell, cave.pos) === 1) bite(cave, ctx, m, m.atk, ev, true);
+    if (cave.phase !== 'play' || !cave.mobs.includes(m)) return;
+    m.dir = lane();
+    if (m.dir !== undefined) ev.push({ t: 'aim', uid: m.uid, cell: m.cell, text: 'REVVING' });
+    return;
+  }
+  const d = m.dir, from = m.cell, lane = laneCells(cave, m.cell, d);
+  m.dir = undefined;
+  ev.push({ t: 'beam', uid: m.uid, cells: lane, id: 'charge' });
+  let caught = false;
+  for (const v of lane) {
+    if (!free(cave, v)) break;
+    m.cell = v;
+    if (springSnare(cave, ctx, m, ev)) { caught = true; break; }
+  }
+  if (m.cell !== from) ev.push({ t: 'mobmove', uid: m.uid, cell: from, to: m.cell });
+  if (caught || !cave.mobs.includes(m)) return;
+  if (lane.includes(cave.pos)) return bite(cave, ctx, m, 8, ev, true);
+  const wall = step(cave, m.cell, d);
+  if (wall >= 0 && !relayAt(cave, wall)) digOut(cave, wall, ev);
+  m.stun = 1;
+  ev.push({ t: 'stun', uid: m.uid, cell: m.cell });
+}
+
+/** The next cell in a straight line, or -1 at the edge of the map. */
+function step(cave: CaveState, from: number, d: number): number {
+  const v = from + d;
+  if (v < 0 || v >= cave.cells.length) return -1;
+  return Math.abs(d) === 1 && Math.floor(v / cave.w) !== Math.floor(from / cave.w) ? -1 : v;
+}
+
+/** Where a charge would go: up to and including you, or up to whatever stops it. */
+function laneCells(cave: CaveState, from: number, d: number): number[] {
+  const out: number[] = [];
+  for (let v = step(cave, from, d); v >= 0; v = step(cave, v, d)) {
+    if (v !== cave.pos && !free(cave, v)) break;
+    out.push(v);
+    if (v === cave.pos) break;
+  }
+  return out;
+}
+
+/** Damage that stops the Boiler from bursting, and how many steps its steam carries. */
+const FIZZLE = 10, STEAM = 2;
+function steamCells(cave: CaveState, from: number): number[] {
+  const seen = new Map([[from, 0]]);
+  for (const [u, d] of seen) if (d < STEAM) for (const v of neighbors4(cave, u)) if (!seen.has(v) && walkable(cave, v)) seen.set(v, d + 1);
+  seen.delete(from);
+  return [...seen.keys()];
 }
 
 /** Row and column from a cell out to the first wall. */
@@ -816,14 +1136,24 @@ function beginTurn(cave: CaveState, ctx: Ctx, rng: Rng, ev: CaveEvent[]) {
   cave.turn++;
   cave.block = 0;
   cave.boost = 0;
+  cave.might = cave.thorns = cave.spines = 0;
+  cave.chain = {};
   cave.hitThisTurn = false;
   cave.techThisTurn = 0;
+  cave.played = 0;
   const raw = computeSignal(cave, ctx).bars[cave.pos];
   cave.energy = cave.maxEnergy + cave.nextEnergy;
   cave.steps = cave.maxSteps;
-  if (ctx.apps.has('delivery') && playerBars(cave, ctx) >= 3) cave.energy += 1;
-  if (ctx.apps.has('airplane') && raw === 0) { cave.energy += 1; cave.steps += 1; }
-  drawCards(cave, rng, cave.handSize + cave.nextDraw - cave.hand.length, ev);
+  if (ctx.apps.has('delivery') && playerBars(cave, ctx) >= at(ctx, 'delivery', [5, 4, 3])) cave.energy += 1;
+  if (ctx.apps.has('airplane') && raw === 0) {
+    const l = lvl(ctx, 'airplane');
+    if (l !== 2) cave.steps += 1;
+    if (l >= 2) cave.energy += 1;
+  }
+  // level 1: first turn only; level 2: every other turn; level 3 is built into the cave's own numbers
+  const now = (id: string) => (lvl(ctx, id) === 1 && cave.turn === 1) || (lvl(ctx, id) === 2 && cave.turn % 2 === 1) ? 1 : 0;
+  cave.steps += now('pedometer');
+  drawCards(cave, rng, cave.handSize + cave.nextDraw + now('pockets') - cave.hand.length, ev);
   cave.nextEnergy = 0;
   cave.nextDraw = 0;
 }
@@ -832,7 +1162,7 @@ function beginTurn(cave: CaveState, ctx: Ctx, rng: Rng, ev: CaveEvent[]) {
 function closeTurn(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
   for (const d of cave.deploys) {
     if (d.kind !== 'spore') continue;
-    for (const m of cave.mobs) if (manhattan(cave, m.cell, d.cell) <= 1) { m.poison += d.v; m.awake = true; ev.push({ t: 'poison', uid: m.uid, cell: m.cell, n: d.v }); }
+    for (const m of cave.mobs) if (manhattan(cave, m.cell, d.cell) <= 1) poisonMob(cave, ctx, m, d.v, ev);
   }
   mobPhase(cave, ctx, ev);
   if (cave.phase !== 'play') return;
@@ -842,19 +1172,29 @@ function closeTurn(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
   for (const d of cave.deploys) if (d.kind !== 'snare') d.life--;
   for (const d of cave.deploys) if (d.life <= 0) ev.push({ t: 'expire', id: d.kind, cell: d.cell });
   cave.deploys = cave.deploys.filter((d) => d.life > 0);
+  // where you stood through the turn is what counts; what goes dark now can still be walked out of
+  const bite = darkBite(cave, ctx);
   if (cave.light > 0) cave.light--;
   if (cave.light <= 0) {
     cave.darkTurns++;
-    // Dark Mode flattens the clock but never removes it: a run that cannot end is not a build, it is a bug
-    hurt(cave, ctx, ctx.apps.has('darkmode') ? 1 : cave.darkTurns, ev, { pierce: true, cause: 'the dark' });
+    const gone: number[] = [];
+    for (let i = 0; i < cave.cells.length; i++) if (inDark(cave, i) && !inDark(cave, i, cave.darkTurns - 1)) gone.push(i);
+    if (gone.length) ev.push({ t: 'dark', cells: gone, n: cave.darkTurns });
+    for (const r of cave.relays) {
+      if (!r.on || !gone.includes(r.cell)) continue;
+      r.on = false;
+      ev.push({ t: 'relay', cell: r.cell, on: false });
+    }
   }
+  hurt(cave, ctx, bite, ev, { pierce: true, cause: 'the dark' });
 }
 
 export function endTurn(cave: CaveState, ctx: Ctx, rng: Rng): ActResult {
   if (cave.phase !== 'play') return no('The cave is done.');
   const ev: CaveEvent[] = [];
-  cave.discard.push(...cave.hand);
+  cave.discard.push(...cave.hand, ...(cave.spent ?? []));
   cave.hand = [];
+  cave.spent = [];
   closeTurn(cave, ctx, ev);
   if (cave.phase === 'play') beginTurn(cave, ctx, rng, ev);
   return { ok: true, events: ev };
@@ -863,8 +1203,8 @@ export function endTurn(cave: CaveState, ctx: Ctx, rng: Rng): ActResult {
 /** Leave by the way down. */
 export function descend(cave: CaveState): ActResult {
   if (cave.phase !== 'play') return no('The cave is done.');
-  if (cave.pos !== cave.exit) return no('Stand on the way down first.');
-  if (!exitOpen(cave)) return no('Sealed. Switch on every relay to open it.');
+  if (cave.pos !== cave.exit && cave.pos !== cave.hole) return no('Stand on the way down first.');
+  if (!wayDown(cave)) return no('Sealed. Switch on every relay to open it.');
   cave.phase = 'won';
   return { ok: true, events: [{ t: 'won' }] };
 }
@@ -872,6 +1212,8 @@ export function descend(cave: CaveState): ActResult {
 export interface Forecast {
   /** HP you would lose by ending the turn standing where you are (or at `at`) */
   damage: number;
+  /** how much of that the dark takes */
+  dark: number;
   dead: boolean;
   /** per creature uid: damage it deals to you, whether it moves, special marker */
   mobs: Map<number, { dmg: number; moves: boolean; note?: 'aim' | 'beam' | 'spawn' | 'drain' }>;
@@ -896,18 +1238,25 @@ export function forecast(cave: CaveState, ctx: Ctx, at = cave.pos): Forecast {
     if (e.uid === undefined) continue;
     if (e.t === 'mobattack') get(e.uid).dmg += e.n ?? 0;
     else if (e.t === 'mobmove') get(e.uid).moves = true;
-    else if (e.t === 'aim') get(e.uid).note = 'aim';
+    else if (e.t === 'aim') { if (e.id !== 'fizzle') get(e.uid).note = 'aim'; }
     else if (e.t === 'beam') { get(e.uid).note = 'beam'; beam = e.cells ?? []; }
     else if (e.t === 'drain') get(e.uid).note = 'drain';
   }
   for (const e of ev) if (e.t === 'spawn') for (const m of cave.mobs) if (CREATURES[m.id].boss) get(m.uid).note ??= 'spawn';
-  return { damage: hp - c.hp, dead: c.phase === 'dead', mobs, beam };
+  let dark = 0;
+  for (const e of ev) if (e.t === 'hurt' && e.text === 'the dark') dark += e.n ?? 0;
+  return { damage: hp - c.hp, dark: Math.min(dark, Math.max(0, hp - c.hp)), dead: c.phase === 'dead', mobs, beam };
 }
 
-/** Cells the Auditor will sweep next turn if it is taking aim now. */
+/** Cells a warden will strike when you end the turn, if it has lined something up. */
 export function aimedCells(cave: CaveState): number[] {
-  const a = cave.mobs.find((m) => m.id === 'auditor' && m.cd % 4 === 3 && m.stun === 0);
-  return a ? beamCells(cave, a.cell) : [];
+  for (const m of cave.mobs) {
+    if (m.stun > 0) continue;
+    if (m.id === 'auditor' && m.cd % 4 === 3) return beamCells(cave, m.cell);
+    if (m.id === 'boiler' && m.cd % 4 === 3 && m.mark! - m.hp < FIZZLE) return steamCells(cave, m.cell);
+    if (m.id === 'sergeant' && m.dir !== undefined) return laneCells(cave, m.cell, m.dir);
+  }
+  return [];
 }
 
 /** Result of playing a card, without touching the real state. */
@@ -934,8 +1283,8 @@ export interface CaveOpts {
 
 export function createCave(o: CaveOpts, rng: Rng, ctx: Ctx): CaveState {
   const g = o.gen;
-  let light = o.boss === 'root' ? 18 : o.boss ? 14 : 10;
-  if (ctx.apps.has('autobright')) light += 3;
+  let light = o.boss === 'root' ? 18 : o.boss ? 14 : 8;
+  light += at(ctx, 'autobright', [1, 2, 4]);
   if (o.quirk === 'dark') light -= 3;
   if (ctx.patch >= 4) light -= 1;
   const cave: CaveState = {
@@ -944,17 +1293,18 @@ export function createCave(o: CaveOpts, rng: Rng, ctx: Ctx): CaveState {
     mobs: [], deploys: [],
     pos: g.start, hp: o.hp, maxHp: o.maxHp, block: 0,
     energy: 0, maxEnergy: 3,
-    steps: 0, maxSteps: 3 + (ctx.apps.has('pedometer') ? 1 : 0) + (ctx.explorer === 'courier' ? 1 : 0),
+    steps: 0, maxSteps: 3 + (lvl(ctx, 'pedometer') === 3 ? 1 : 0) + (ctx.explorer === 'courier' ? 1 : 0),
     light, darkTurns: 0, turn: 0,
-    handSize: 5 + (ctx.apps.has('pockets') ? 1 : 0) - (ctx.patch >= 7 ? 1 : 0),
+    handSize: 5 + (lvl(ctx, 'pockets') === 3 ? 1 : 0) - (ctx.patch >= 7 ? 1 : 0),
     hand: [], draw: o.noShuffle ? [...o.kit] : rng.shuffle(o.kit.map((c) => ({ ...c }))), discard: [], exhausted: [],
     boost: 0, nextEnergy: 0, nextDraw: 0, hitThisTurn: false, techThisTurn: 0, kills: 0, stepsTaken: 0,
     nextUid: 1000, phase: 'play', found: 0, lore: [],
+    ...(ctx.explorer === 'surveyor' ? { hat: true } : {}),
   };
   for (const m of g.mobs) cave.mobs.push(makeMob(cave, ctx, m.id, m.cell));
   const ev: CaveEvent[] = [];
   if (ctx.apps.has('mohomaps') || o.boss === 'root') {
-    for (const r of cave.relays) cave.cells[r.cell].seen = true;
+    if (o.boss === 'root' || lvl(ctx, 'mohomaps') >= 2) for (const r of cave.relays) cave.cells[r.cell].seen = true;
     if (cave.exit >= 0) cave.cells[cave.exit].seen = true;
   }
   for (const r of cave.relays) if (r.on) illuminate(cave, r.cell, 1, ev);
@@ -967,28 +1317,37 @@ export function createCave(o: CaveOpts, rng: Rng, ctx: Ctx): CaveState {
 
 // ---------------------------------------------------------------- walking on across quiet turns
 
-/** Shortest routes over lit ground, in whole turns: turns to end first, then Steps used in the last one. */
-function routes(cave: CaveState, ctx: Ctx) {
-  const best = new Map<number, { turns: number; left: number }>([[cave.pos, { turns: 0, left: cave.steps }]]);
-  const prev = new Map<number, number>();
-  const better = (a: { turns: number; left: number }, b: { turns: number; left: number }) => a.turns < b.turns || (a.turns === b.turns && a.left > b.left);
-  const open = [cave.pos];
-  while (open.length) {
-    open.sort((a, b) => (better(best.get(a)!, best.get(b)!) ? -1 : 1));
-    const u = open.shift()!;
-    const at = best.get(u)!;
-    for (const v of neighbors4(cave, u)) {
-      if (!free(cave, v) || !cave.cells[v].seen) continue;
-      const c = enterCost(cave, ctx, v);
-      if (c > cave.maxSteps) continue;
-      const n = c <= at.left ? { turns: at.turns, left: at.left - c } : { turns: at.turns + 1, left: cave.maxSteps - c };
-      if (best.has(v) && !better(n, best.get(v)!)) continue;
-      best.set(v, n);
-      prev.set(v, u);
-      open.push(v);
+/** A cell, and the Steps still in hand on arriving there. */
+interface Stand { cell: number; left: number; turns: number; from?: Stand }
+
+/**
+ * The quickest way to every lit cell when walking on over several turns: fewest turns, then most Steps left over.
+ * A turn is never ended on a vent, so it may pay to stop short of one.
+ */
+function routes(cave: CaveState): Map<number, Stand> {
+  const best = new Map<number, Stand>();
+  const done = new Set<number>();
+  let now: Stand[] = [{ cell: cave.pos, left: cave.steps, turns: 0 }];
+  while (now.length) {
+    const next: Stand[] = [];
+    // within a turn, look at the ways with the most Steps left first
+    for (let left = Math.max(...now.map((s) => s.left)); left >= 0; left--) {
+      for (let k = 0; k < now.length; k++) {
+        const s = now[k];
+        const key = s.cell * 64 + s.left;
+        if (s.left !== left || done.has(key)) continue;
+        done.add(key);
+        if (!best.has(s.cell)) best.set(s.cell, s);
+        for (const v of neighbors4(cave, s.cell)) {
+          const c = enterCost(cave, v);
+          if (c <= left && free(cave, v) && cave.cells[v].seen) now.push({ cell: v, left: left - c, turns: s.turns, from: s });
+        }
+        if (cave.cells[s.cell].t !== 'vent') next.push({ cell: s.cell, left: cave.maxSteps, turns: s.turns + 1, from: s });
+      }
     }
+    now = next.filter((s) => !done.has(s.cell * 64 + s.left));
   }
-  return { best, prev };
+  return best;
 }
 
 /** Nothing is awake, and ending the turn right here would cost no HP. */
@@ -1002,30 +1361,22 @@ export function quietTurn(cave: CaveState, ctx: Ctx): boolean {
  */
 export function travelMap(cave: CaveState, ctx: Ctx): Map<number, number> {
   const out = new Map<number, number>();
-  if (cave.phase !== 'play' || cave.mobs.some((m) => m.awake)) return out;
+  if (cave.phase !== 'play' || cave.darkTurns > 0 || cave.mobs.some((m) => m.awake)) return out;
   if (cave.steps === 0 && !quietTurn(cave, ctx)) return out;
-  for (const [cell, r] of routes(cave, ctx).best) if (r.turns > 0 && r.turns < cave.light) out.set(cell, r.turns);
+  for (const [cell, r] of routes(cave)) if (r.turns > 0 && r.turns < cave.light) out.set(cell, r.turns);
   return out;
 }
 
 /** Where to walk with the Steps left this turn on the way to `target`: the current cell if the turn must end first, -1 if there is no way. */
-export function travelLeg(cave: CaveState, ctx: Ctx, target: number): number {
-  const { best, prev } = routes(cave, ctx);
-  if (!best.has(target)) return -1;
-  const path: number[] = [];
-  for (let c = target; c !== cave.pos; c = prev.get(c)!) path.unshift(c);
-  let leg = cave.pos;
-  for (const c of path) {
-    if (best.get(c)!.turns > 0) break;
-    // never rest on a vent on the way past it
-    if (c === target || cave.cells[c].t !== 'vent') leg = c;
-  }
-  return leg;
+export function travelLeg(cave: CaveState, target: number): number {
+  let s = routes(cave).get(target);
+  while (s && s.turns > 0) s = s.from;
+  return s ? s.cell : -1;
 }
 
 /** True when the only thing left to do is end the turn. */
 export function nothingLeft(cave: CaveState, ctx: Ctx): boolean {
-  if (cave.phase !== 'play' || (cave.pos === cave.exit && exitOpen(cave))) return false;
+  if (cave.phase !== 'play' || wayDown(cave)) return false;
   if (tapActions(cave, ctx).size) return false;
   const sig = computeSignal(cave, ctx);
   return !cave.hand.some((c) => !cardBlocked(cave, ctx, c, sig));

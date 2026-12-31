@@ -1,7 +1,7 @@
 // A whole descent: route choices, caves, rewards, the Bazaar, encounters, springs.
 import { Rng, hashString } from './rng';
 import type { CardInst, CaveOption, NodeOption, Profile, RunState, ShopItem, StepKind } from './types';
-import { CARDS, RARITY_PRICE, type Rarity } from './content/cards';
+import { CARDS, FUSIONS, RARITY_PRICE, partnersOf, type Rarity } from './content/cards';
 import { APPS, APP_PRICE } from './content/apps';
 import { STRATA, QUIRKS, QUIRK_IDS } from './content/strata';
 import { CREATURES } from './content/creatures';
@@ -10,7 +10,7 @@ import { EVENTS, EVENT_BY_ID, type EventApi } from './content/events';
 import { LORE, BOSS_LORE } from './content/lore';
 import { generateCave, caveName } from './gen';
 import { createCave, descend, endTurn, playCard, tapCell, type ActResult, type CaveEvent } from './cave';
-import type { Ctx } from './signal';
+import { at, lvl, type Ctx } from './signal';
 
 export const RUN_VERSION = 2;
 export const CORE = 4;
@@ -65,7 +65,7 @@ export function newRun(profile: Profile, o: NewRunOpts): RunState {
     lore: [],
     loreSeen: [...profile.lore],
     photos: [],
-    poolCards: Object.values(CARDS).filter((c) => !c.locked || profile.cards.includes(c.id)).map((c) => c.id),
+    poolCards: Object.values(CARDS).filter((c) => !c.from && (!c.locked || profile.cards.includes(c.id))).map((c) => c.id),
     poolApps: Object.values(APPS).filter((a) => !a.locked || profile.apps.includes(a.id)).map((a) => a.id),
     removals: 0,
     caveIndex: 0,
@@ -77,7 +77,7 @@ export function newRun(profile: Profile, o: NewRunOpts): RunState {
 }
 
 export function ctxOf(run: RunState): Ctx {
-  return { apps: new Set(run.apps), explorer: run.explorer, patch: run.patch };
+  return { apps: new Set(run.apps), lv: run.appLv, explorer: run.explorer, patch: run.patch };
 }
 
 /** Stratum definition index for hazards/palette (endless cycles I–IV). */
@@ -108,8 +108,11 @@ function rollTier(r: Rng, base: 'common' | 'uncommon' | 'rare'): 'common' | 'unc
   return x < 0.6 ? 'common' : x < 0.92 ? 'uncommon' : 'rare';
 }
 
-function bossOf(run: RunState): string {
-  return run.stratum === CORE ? 'root' : STRATA[stratumIndex(run)].boss;
+/** Which warden holds this region. Fixed by the descent's seed, so the Daily is the same for everyone; Endless swaps them each time round. */
+export function bossOf(run: RunState): string {
+  const s = stratumIndex(run), all = STRATA[s].bosses;
+  const lap = run.stratum > CORE ? 1 + Math.floor((run.stratum - CORE - 1) / 4) : 0;
+  return all[(new Rng(hashString(`warden:${run.seed}:${s}`)).int(0, all.length - 1) + lap) % all.length];
 }
 
 function makeCave(run: RunState, r: Rng, boss?: string): CaveOption {
@@ -120,6 +123,7 @@ function makeCave(run: RunState, r: Rng, boss?: string): CaveOption {
   if (q?.tierUp) tier = tier === 'common' ? 'uncommon' : 'rare';
   return {
     kind: 'cave',
+    ...(boss ? { boss } : {}),
     name: boss ? CREATURES[boss].name : caveName(s, r),
     quirk,
     seed: (r.next() * 2 ** 32) >>> 0,
@@ -130,8 +134,11 @@ function makeCave(run: RunState, r: Rng, boss?: string): CaveOption {
 }
 
 export function enterStep(run: RunState) {
-  const r = rngOf(run);
   const kind = currentStep(run);
+  // The Daily's way down depends only on the date and the depth, so everyone gets the same caves however they
+  // play. Card draws, rewards and stock still come from the run's own stream and the player's unlocks.
+  const fixed = !!run.daily && kind !== 'bazaar';
+  const r = fixed ? new Rng(hashString(`daily:${run.daily}:${run.stratum}:${run.step}`)) : rngOf(run);
   run.reward = undefined;
   run.event = undefined;
   run.shop = undefined;
@@ -156,7 +163,7 @@ export function enterStep(run: RunState) {
     run.options = [makeCave(run, r, bossOf(run))];
     run.phase = 'route';
   }
-  commit(run, r);
+  if (!fixed) commit(run, r);
 }
 
 export function chooseOption(run: RunState, i: number) {
@@ -176,7 +183,8 @@ export function chooseOption(run: RunState, i: number) {
 function startCave(run: RunState, opt: CaveOption, r: Rng) {
   const ctx = ctxOf(run);
   const s = run.stratum === CORE ? CORE : stratumIndex(run);
-  const boss = currentStep(run) === 'boss' ? bossOf(run) : undefined;
+  // descents saved before there were two wardens to a region have the first one waiting
+  const boss = currentStep(run) === 'boss' ? opt.boss ?? STRATA[s].bosses[0] : undefined;
   const tutorial = !!run.flags.tutorial && run.caveIndex === 0;
   const gen = generateCave({ stratum: s, seed: opt.seed, quirk: opt.quirk, boss, tutorial, extraMobs: run.patch >= 6 ? 1 : 0 });
   run.pending = opt;
@@ -232,7 +240,7 @@ function absorb(run: RunState, res: ActResult): RunActResult {
     }
     else if (e.t === 'relay' && e.on) run.stats.relays++;
     else if (e.t === 'hit') { run.stats.damage += e.n ?? 0; run.stats.bestHit = Math.max(run.stats.bestHit, e.n ?? 0); }
-    else if (e.t === 'backup') run.apps = run.apps.filter((a) => a !== 'backup');
+    else if (e.t === 'backup') uninstall(run, 'backup');
     else if (e.t === 'dead') run.cause = e.text;
   }
   run.hp = cave.hp;
@@ -276,23 +284,23 @@ export function finishCave(run: RunState) {
   add('Found below', cave.found);
   if (!isBoss) add(`Lamp oil left ×${Math.min(6, cave.light)}`, Math.min(6, cave.light));
   add('Cave bonus', Math.max(-quartz, opt.bonusQuartz));
-  if (ctx.apps.has('interest')) add('Quartz Savings', Math.min(5, Math.floor((run.quartz + quartz) / 10)));
+  if (ctx.apps.has('interest')) add('Quartz Savings', Math.min(at(ctx, 'interest', [3, 5, 8]), Math.floor((run.quartz + quartz) / at(ctx, 'interest', [15, 10, 10]))));
   run.quartz += quartz;
   run.stats.quartz += quartz;
-  const heal = (isBoss ? 6 : 0) + (ctx.apps.has('vitals') ? 2 : 0);
+  const heal = (isBoss ? 6 : 0) + lvl(ctx, 'vitals');
   if (heal && run.hp < run.maxHp) {
     const h = Math.min(heal, run.maxHp - run.hp);
     run.hp += h;
     breakdown.push([`Caught your breath: +${h} HP`, 0]);
   }
   if (isBoss) {
-    const bl = BOSS_LORE[Math.min(cave.stratum, CORE)];
+    const bl = BOSS_LORE[cave.boss!];
     if (bl && !run.loreSeen.includes(bl.id)) { run.lore.push(bl.id); run.loreSeen.push(bl.id); }
   }
   const cards: string[] = [];
   const apps: string[] = [];
   if (opt.rewardKind === 'app' || isBoss) apps.push(...rollApps(run, r, 3, isBoss ? 'uncommon' : opt.rewardTier));
-  if (!apps.length) for (let k = 0; k < 3; k++) cards.push(rollCard(run, r, rollTier(r, opt.rewardTier), cards));
+  if (!apps.length) for (let k = 0; k < 3; k++) cards.push((k === 0 && r.chance(0.25) && rollPartner(run, r)) || rollCard(run, r, rollTier(r, opt.rewardTier), cards));
   run.reward = { cards, apps, quartz, breakdown, isBoss };
   run.phase = 'reward';
   commit(run, r);
@@ -304,12 +312,23 @@ export function rollCard(run: RunState, r: Rng, tier: Rarity, exclude: string[] 
   return r.pick(byTier.length ? byTier : pool);
 }
 
+/** A card that would complete a fusion with something in the kit, if there is one still to find. */
+function rollPartner(run: RunState, r: Rng): string | undefined {
+  const have = new Set(run.kit.map((c) => c.id));
+  const want = new Set<string>();
+  for (const id of have) for (const p of partnersOf(id)) if (!have.has(p.with) && !have.has(p.into) && run.poolCards.includes(p.with) && CARDS[p.with].rarity !== 'starter') want.add(p.with);
+  return want.size ? r.pick([...want]) : undefined;
+}
+
 export function rollApps(run: RunState, r: Rng, n: number, base: 'common' | 'uncommon' | 'rare'): string[] {
   const out: string[] = [];
   for (let k = 0; k < n; k++) {
     const tier = rollTier(r, base);
-    const pool = run.poolApps.filter((id) => !run.apps.includes(id) && !out.includes(id));
+    const pool = run.poolApps.filter((id) => !out.includes(id) && (!run.apps.includes(id) || canLevel(run, id)));
     if (!pool.length) break;
+    // often enough, one of the choices is something you already use
+    const grow = k === 0 && r.chance(0.5) ? pool.filter((id) => run.apps.includes(id)) : [];
+    if (grow.length) { out.push(r.pick(grow)); continue; }
     const t = pool.filter((id) => APPS[id].rarity === tier);
     out.push(r.pick(t.length ? t : pool));
   }
@@ -327,21 +346,35 @@ export function takeRewardCard(run: RunState, id: string | null) {
   run.reward.picked = true;
 }
 
-/** Install an app. If storage is full, replaceIdx names the app to delete. Returns false if impossible. */
+export const appLevel = (run: RunState, id: string) => (run.apps.includes(id) ? run.appLv?.[id] ?? 1 : 0);
+/** Installed, with a level still to gain. */
+export const canLevel = (run: RunState, id: string) => run.apps.includes(id) && appLevel(run, id) < APPS[id].levels.length;
+
+const VITALS = [0, 3, 5, 8];
+
+/** Install an app, or raise the level of one you have. If storage is full, replaceIdx names the app to delete. Returns false if impossible. */
 export function installApp(run: RunState, id: string, replaceIdx?: number): boolean {
-  if (run.apps.includes(id)) return false;
+  if (run.apps.includes(id)) {
+    if (!canLevel(run, id)) return false;
+    const l = appLevel(run, id);
+    (run.appLv ??= {})[id] = l + 1;
+    if (id === 'vitals') { run.maxHp += VITALS[l + 1] - VITALS[l]; run.hp += VITALS[l + 1] - VITALS[l]; }
+    return true;
+  }
   if (run.apps.length >= run.appSlots) {
     if (replaceIdx === undefined || replaceIdx < 0 || replaceIdx >= run.apps.length) return false;
     uninstall(run, run.apps[replaceIdx]);
   }
   run.apps.push(id);
-  if (id === 'vitals') { run.maxHp += 5; run.hp += 5; }
+  if (id === 'vitals') { run.maxHp += VITALS[1]; run.hp += VITALS[1]; }
   return true;
 }
 
 function uninstall(run: RunState, id: string) {
+  const l = appLevel(run, id);
   run.apps = run.apps.filter((a) => a !== id);
-  if (id === 'vitals') { run.maxHp -= 5; run.hp = Math.max(1, Math.min(run.hp, run.maxHp)); }
+  if (run.appLv) delete run.appLv[id];
+  if (id === 'vitals') { run.maxHp -= VITALS[l]; run.hp = Math.max(1, Math.min(run.hp, run.maxHp)); }
 }
 
 export function takeRewardApp(run: RunState, id: string | null, replaceIdx?: number): boolean {
@@ -380,7 +413,7 @@ export function continueEndless(run: RunState) {
 
 function priceMod(run: RunState): number {
   let m = 1;
-  if (run.apps.includes('loyalty')) m *= 0.75;
+  if (run.apps.includes('loyalty')) m *= 1 - at(ctxOf(run), 'loyalty', [0.15, 0.25, 0.35]);
   if (run.patch >= 3) m *= 1.2;
   return m;
 }
@@ -390,7 +423,7 @@ function stock(run: RunState, r: Rng): ShopItem[] {
   const items: ShopItem[] = [];
   const ex: string[] = [];
   for (let k = 0; k < 3; k++) {
-    const id = rollCard(run, r, rollTier(r, run.stratum >= 2 ? 'uncommon' : 'common'), ex);
+    const id = (k === 0 && r.chance(0.3) && rollPartner(run, r)) || rollCard(run, r, rollTier(r, run.stratum >= 2 ? 'uncommon' : 'common'), ex);
     ex.push(id);
     items.push({ kind: 'card', id, price: Math.round(RARITY_PRICE[CARDS[id].rarity] * m) });
   }
@@ -405,6 +438,7 @@ function openShop(run: RunState, r: Rng) {
     rerollCost: Math.round(5 * m),
     removeCost: Math.round((20 + 10 * run.removals) * m),
     upgradeCost: Math.round(25 * m),
+    fuseCost: Math.round(FUSE_COST * m),
     mealCost: Math.round(12 * m),
   };
   run.phase = 'shop';
@@ -450,6 +484,42 @@ export function shopUpgrade(run: RunState, uid: number): boolean {
   c.up = true;
   run.quartz -= s.upgradeCost;
   s.upgradeCost += 10;
+  return true;
+}
+
+const FUSE_COST = 20;
+
+/** Every fusion the kit can make right now. */
+export function fusionsIn(run: RunState): { into: string; up: boolean }[] {
+  return FUSIONS.filter((f) => f.from!.every((id) => run.kit.some((c) => c.id === id)))
+    .map((f) => ({ into: f.id, up: f.from!.some((id) => run.kit.some((c) => c.id === id && c.up)) }));
+}
+
+/** Two cards become one. An upgraded ingredient is used first, and makes the result upgraded. */
+function fuse(run: RunState, into: string): boolean {
+  if (!fusionsIn(run).some((f) => f.into === into)) return false;
+  let up = false;
+  for (const id of CARDS[into].from!) {
+    let i = run.kit.findIndex((c) => c.id === id && c.up);
+    if (i < 0) i = run.kit.findIndex((c) => c.id === id);
+    up ||= !!run.kit[i].up;
+    run.kit.splice(i, 1);
+  }
+  addCard(run, into, up || undefined);
+  (run.fused ??= []).push(into);
+  return true;
+}
+
+export const fuseCost = (run: RunState) => run.shop?.fuseCost ?? FUSE_COST;
+export function shopFuse(run: RunState, into: string): boolean {
+  if (!run.shop || run.shop.fused || run.quartz < fuseCost(run) || !fuse(run, into)) return false;
+  run.quartz -= fuseCost(run);
+  run.shop.fused = true;
+  return true;
+}
+export function springFuse(run: RunState, into: string): boolean {
+  if (run.phase !== 'spring' || run.springDone || !fuse(run, into)) return false;
+  run.springDone = true;
   return true;
 }
 
@@ -529,7 +599,7 @@ export function eventApi(run: RunState, r: Rng): EventApi {
       const [id] = rollApps(run, r, 1, rarity);
       if (!id) return null;
       installApp(run, id);
-      return APPS[id].name;
+      return APPS[id].name + (appLevel(run, id) > 1 ? ` (now level ${appLevel(run, id)})` : '');
     },
     heal: (n) => {
       run.hp = Math.min(run.maxHp, run.hp + n);
@@ -558,8 +628,22 @@ export function resolveEvent(run: RunState, choice: number): string | null {
   const r = rngOf(run);
   const api = eventApi(run, r);
   if (ch.can && !ch.can(api)) return null;
+  const was = { quartz: run.quartz, hp: run.hp, max: run.maxHp, kit: run.kit.map((c) => ({ ...c })), apps: [...run.apps], lv: { ...run.appLv } };
   const text = ch.run(api);
   run.event.resolved = text;
+  const max = run.maxHp - was.max;
+  const hp = run.hp - was.hp;
+  const old = new Map(was.kit.map((c) => [c.uid, c]));
+  run.event.got = {
+    quartz: run.quartz - was.quartz || undefined,
+    max: max || undefined,
+    // a change of maximum already says what happened to HP
+    hp: max ? undefined : hp || undefined,
+    up: run.kit.find((c) => c.up && old.has(c.uid) && !old.get(c.uid)!.up)?.id,
+    card: run.kit.find((c) => !old.has(c.uid))?.id,
+    lost: was.kit.find((c) => !run.kit.some((k) => k.uid === c.uid))?.id,
+    app: run.apps.find((id) => !was.apps.includes(id) || run.appLv?.[id] !== was.lv[id]),
+  };
   commit(run, r);
   if (run.hp <= 0) run.phase = 'over';
   return text;

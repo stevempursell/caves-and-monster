@@ -5,7 +5,7 @@
 
 export type Edition = 'premium' | 'freemium';
 export const EDITION: Edition = (import.meta.env.VITE_EDITION as Edition) === 'freemium' ? 'freemium' : 'premium';
-export const PRODUCT_ID = 'com.dimwit.game.fullgame';
+export const PRODUCT_ID = 'com.stevepursell.dimwit.fullgame';
 export const FREE_STRATA = 2; // strata playable without the unlock (I and II)
 
 export interface StoreAdapter {

@@ -16,12 +16,12 @@ game somebody reopened it. You are Dana Okafor, survey geologist on the rig, and
 
 Below is **the Moho**: five strata, each with its own people and its own way of running things.
 
-| Stratum | Who lives there | Hazard | Warden |
+| Stratum | Who lives there | Hazard | Warden (one of) |
 |---|---|---|---|
-| I. The Burrows | Burrow Cooperative: tinkers and gravel farmers living under everything that ever fell down a sinkhole | none | The Hoarder |
-| II. The Spore Commons | A fungus-farming commune that votes on everything, including the fungus | Static Moss | The Bloom |
-| III. The Magma Ministry | Basalt bureaucrats; permits, queues, heat | Steam vents | The Auditor |
-| IV. The Resonant Choir | Monks who sing to crystal and hear it sing back | Dead air | The Silence |
+| I. The Burrows | Burrow Cooperative: tinkers and gravel farmers living under everything that ever fell down a sinkhole | none | The Hoarder, the Drill Sergeant |
+| II. The Spore Commons | A fungus-farming commune that votes on everything, including the fungus | Static Moss | The Bloom, the Quorum |
+| III. The Magma Ministry | Basalt bureaucrats; permits, queues, heat | Steam vents | The Auditor, the Boiler |
+| IV. The Resonant Choir | Monks who sing to crystal and hear it sing back | Dead air | The Silence, the Echo |
 | V. The Core | The Root | all of them | The Root |
 
 **The technology.** Relays older than writing are set into the walls of every cave. The Mohofolk call what
@@ -30,7 +30,7 @@ that runs on them (the Bazaar's loyalty scheme, the Ministry's forms, the bat co
 learned in the last century by listening to surface radio leaking down through the rock. Their culture is a
 slightly-off cover version of ours, assembled from broadcasts with no context.
 
-**The secret** (told through 28 recoverable data packets, and the ending): the Root has been sending one
+**The secret** (told through 32 recoverable data packets, and the ending): the Root has been sending one
 message upward the whole time: *we are down here, is anyone up there.* We answered by accident, with
 everything we ever broadcast, to everyone but them. At the Core you reply. The Core is a lift.
 
@@ -47,7 +47,7 @@ phone in your pocket) works, and where it does not.
 4. End the turn: creatures you have woken act, your lamp burns down by 1, you draw a new hand.
    While nothing is awake you do not press End Turn to walk: tap any lit cell, see its price in Light, and
    keep walking. The walk stops when something wakes, a packet turns up, or a turn would cost HP. A turn
-   with nothing left to do ends itself (Settings: *Auto end turn*).
+   with nothing left to do ends itself (the *Auto end* checkbox beside End Turn).
 5. Stand on the way down and descend. Or stay to loot caches, crack geodes, recover data packets,
    and switch on relays, while the lamp runs down. At **0 Light** the dark deals 1, then 2, then 3…
 
@@ -68,6 +68,14 @@ phone in your pocket) works, and where it does not.
 *stop → the Root*. Between caves you choose 1 of 3 cards (or an app), pick a route (caves have quirks
 that trade risk for reward), shop, rest at a spring, or meet one of the Mohofolk.
 
+**The deck is the build.** Every card belongs to one of four families, marked by colour and symbol. The second
+card of a family played in a turn sets off its chain: Signal +1 Bar, Force +2 damage, Lamp draws a card, Spore
+adds Poison to everything already poisoned. Twenty pairs, always within one family, fuse into a single stronger
+card at the Bazaar (once a visit, for Quartz) or at a Warm Spring (instead of resting or upgrading). Linked diamonds mark a card
+with a partner, filled when you hold it. An upgraded ingredient gives an upgraded result. Results stay "???"
+in the Archive until made once. A played card rests until the turn ends, so no hand can loop. Apps are
+the quiet half: passives that start small and gain a level when found again.
+
 **Between descents**: explorers, cards and apps unlock; packets and field-guide entries persist;
 Pressure levels 1–8 stack modifiers after each win; a Daily Descent gives everyone the same seed.
 
@@ -77,7 +85,7 @@ Pressure levels 1–8 stack modifiers after each win; a Daily Descent gives ever
 |---|---|
 | Simple rules | Walk, play cards, end turn. One screen. The whole rule set fits in six lines of help text. |
 | Decisions readable at a glance | Exact forecasts everywhere; no hidden rolls in combat. |
-| Synergies that emerge | Kit cards × apps × terrain × signal. Poison builds, relay builds, push-into-walls builds, dark-mode builds. |
+| Synergies that emerge | Families, chains and fusions; kit cards × apps × terrain × signal. Poison builds, relay builds, push-into-walls builds, dark-mode builds. |
 | Escalation | Bars multiply Tech; apps stack; upgraded cards; creatures and wardens scale to match. |
 | Short sessions | A cave is a few minutes. The run is saved after every action and resumes mid-turn. |
 | Identity | A borehole through coloured strata; a lamp in the dark; a phone that should not work. |
@@ -85,11 +93,11 @@ Pressure levels 1–8 stack modifiers after each win; a Daily Descent gives ever
 
 ## Content in this build
 
-- 34 cards (29 Gear/Tech in the base pool, 4 unlockable, plus starters), each with an upgrade
-- 26 apps (passives; 5 slots)
-- 8 creatures + 5 wardens, each with its own deterministic behaviour
+- 48 cards in four families (4 unlockable), each with an upgrade, plus 20 fused cards
+- 27 apps (passives with up to 3 levels; 5 slots)
+- 8 creatures + 9 wardens (two for each of the first four strata, one of which turns up), each with its own deterministic behaviour
 - 5 strata with their own palette, hazard, cave names and music mode
-- 10 cave quirks, 12 encounters, 28 data packets
+- 10 cave quirks, 12 encounters, 32 data packets
 - 4 explorers, 9 difficulty levels, daily seed, endless mode
 
 ## Monetization

@@ -26,6 +26,7 @@ canvas.bg { position: absolute; inset: 0; }
 .store.tall .phone { top: 620px; }
 .store.duo .phone { width: 900px; transform: none; left: 50px; }
 .store.duo .phone.b { left: 370px; top: 1500px; }
+.store.duo.tall .phone.b { top: 1640px; }
 
 /* itch cover 1260 x 1000, social card 1200 x 630, key art 1920 x 1080 */
 .cover { width: 1260px; height: 1000px; }
@@ -52,11 +53,12 @@ canvas.bg { position: absolute; inset: 0; }
 <script>
 const SHOTS = [
   ['The only way <em>out</em> is down', '#ff8a3d', '#ff5a3d', ''],
-  ['See every hit <em>before</em> it lands', '#3df5ff', '#3d8bff', ''],
-  ['Fight where the <em>signal</em> is', '#8dff6a', '#2fbf8f', ''],
-  ['Build a kit from <em>34 cards</em> and <em>26 apps</em>', '#c88aff', '#7a4dff', 'zoom tall'],
-  ['<em>Five wardens</em> are waiting', '#8dff6a', '#3fae5a', ''],
-  ['Meet the <em>neighbours</em>', '#ffb45e', '#ff8a3d', 'duo', 7],
+  ['See every hit <em>before</em> it lands', '#5dffb0', '#2fbf8f', ''],
+  ['Fuse <em>two cards</em> into one', '#ffd23d', '#ff8a3d', 'zoom'],
+  ['Build a deck from <em>48 cards</em> and <em>27 apps</em>', '#c88aff', '#7a4dff', 'duo tall', 8],
+  ['Fight where the <em>signal</em> is', '#7fb0ff', '#3d6bff', ''],
+  ['<em>Five wardens</em> are waiting', '#ff8a3d', '#ff5a3d', ''],
+  ['Meet the <em>neighbours</em>', '#8dff6a', '#3fae5a', 'duo', 9],
 ];
 SHOTS.forEach(([cap, accent, tint, cls, second], i) => {
   const s = document.createElement('section');

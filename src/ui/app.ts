@@ -1,5 +1,5 @@
-import type { Profile, RunState } from '../core/types';
-import { defaultProfile, migrateProfile, reportRun, type Unlock } from '../core/meta';
+import type { Profile, RunState, Unlock } from '../core/types';
+import { defaultProfile, migrateProfile, reportRun } from '../core/meta';
 import { newRun, RUN_VERSION, stratumIndex, CORE, type NewRunOpts } from '../core/run';
 import { STRATA } from '../core/content/strata';
 import { storage, onLifecycle, setHaptics } from '../platform/platform';

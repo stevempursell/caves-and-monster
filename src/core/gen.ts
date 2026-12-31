@@ -131,9 +131,12 @@ export function generateCave(o: GenOpts): CaveGen {
     rock[rng.pick(cands)] = false;
   }
 
+  // the Bloom cannot move, so it must never sit in a pocket that its Sporelings can plug
+  const lair = o.boss === 'bloom' ? clearing(rock, w, h, start) : -1;
 
   const cells: Cell[] = rock.map((r) => ({ t: r ? 'rock' : 'floor', seen: false }));
   const used = new Set<number>([start]);
+  if (lair >= 0) used.add(lair);
   const open = (i: number) => cells[i].t !== 'rock' && cells[i].t !== 'crystal';
   // walking distance from the entrance
   const dist = new Array<number>(n).fill(-1);
@@ -244,14 +247,57 @@ export function generateCave(o: GenOpts): CaveGen {
   if (o.tutorial) {
     spawn('grub', 5, farthest);
   } else if (o.boss) {
-    spawn(o.boss, 5, o.boss === 'root' ? (c) => c.reduce((a, b) => (man(b, idx(3, 3)) < man(a, idx(3, 3)) ? b : a), c[0]) : farthest);
-    const adds = o.boss === 'hoarder' ? 1 : o.boss === 'root' ? 0 : 2;
+    if (lair >= 0) mobs.push({ id: o.boss, cell: lair });
+    else spawn(o.boss, 5, o.boss === 'root' ? (c) => c.reduce((a, b) => (man(b, idx(3, 3)) < man(a, idx(3, 3)) ? b : a), c[0]) : farthest);
+    if (o.boss === 'quorum') {
+      // the other members sit as near the first as they can
+      const chair = mobs[0].cell;
+      for (let k = 1; k < CREATURES.quorum.pack!; k++) spawn('quorum', 4, (c) => c.reduce((a, b) => (man(b, chair) < man(a, chair) ? b : a), c[0]));
+    }
+    const adds = { hoarder: 1, sergeant: 1, root: 0, quorum: 0 }[o.boss] ?? 2;
     for (let k = 0; k < adds; k++) spawn(rng.weighted(SPAWNABLE, (id) => CREATURES[id].w[o.stratum]), 4);
   } else {
     const count = Math.max(1, st.mobs + (o.quirk === 'packed' ? 2 : 0) - (o.quirk === 'quiet' ? 1 : 0) + (o.extraMobs ?? 0) + (rng.chance(0.4) ? 1 : 0));
     for (let k = 0; k < count; k++) spawn(rng.weighted(SPAWNABLE, (id) => CREATURES[id].w[o.stratum]), 4);
   }
   return { w, h, cells, start, exit, relays, dead, mobs };
+}
+
+/**
+ * Opens a clearing for something rooted, and returns its middle: floor on all eight sides, and no single cell on the
+ * way there that has to be passed. Of the places in the far part of the cave, takes the one that needs the least digging.
+ */
+function clearing(rock: boolean[], w: number, h: number, start: number): number {
+  const around = (i: number) => {
+    const out: number[] = [];
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = (i % w) + dx, y = ((i / w) | 0) + dy;
+        if (x >= 0 && y >= 0 && x < w && y < h) out.push(y * w + x);
+      }
+    return out;
+  };
+  const reaches = (r: boolean[], to: number, without: number) => {
+    const seen = new Set([start]);
+    for (const u of seen)
+      for (const v of [u % w ? u - 1 : -1, u % w < w - 1 ? u + 1 : -1, u - w, u + w])
+        if (v >= 0 && v < r.length && !r[v] && v !== without) seen.add(v);
+    return seen.has(to);
+  };
+  let best: boolean[] = rock, spot = -1, least = Infinity;
+  for (let y = 1; y <= 3; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const at = y * w + x, r = rock.slice();
+      const dig = (i: number) => { for (const v of around(i)) r[v] = false; };
+      dig(at);
+      if (!reaches(r, at, -1)) continue; // a hole in solid rock
+      // widen the cave around every cell that everything has to squeeze through
+      for (let i = 0; i < r.length; i++) if (!r[i] && i !== at && i !== start && !reaches(r, at, i)) { dig(i); i = -1; }
+      const dug = r.filter((q, i) => q !== rock[i]).length;
+      if (dug < least) { least = dug; best = r; spot = at; }
+    }
+  best.forEach((q, i) => (rock[i] = q));
+  return spot;
 }
 
 export function caveName(stratum: number, rng: Rng): string {

@@ -62,6 +62,8 @@ async function tapCell(page, cell) {
 }
 
 async function dismissOverlays(page) {
+  // the 'data packet recovered' note floats over the cave for five seconds and takes taps meant for the cells under it
+  await page.evaluate(() => document.querySelectorAll('.lore-pop').forEach((e) => e.remove()));
   for (let k = 0; k < 6; k++) {
     const intro = page.locator('.cave-intro:not(.out)');
     if (await intro.count()) { await intro.first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(120); continue; }
@@ -73,10 +75,28 @@ async function dismissOverlays(page) {
   }
 }
 
+let news = 0;
+const pendingNews = (page) => page.evaluate(() => window.__app.profile.news.length);
+/** Back on the title: what the run unlocked must be shown once, and closing it must leave the title usable. */
+async function closeNews(page, name, unlocked) {
+  await page.waitForTimeout(400);
+  const nice = page.locator('.modal-back.in .news .btn.primary');
+  const shown = await nice.count();
+  if (unlocked && !shown) fail(`${name}: ${unlocked} unlocks but no pop-up on the title`);
+  if (shown) { news++; await nice.click(); await page.waitForTimeout(350); }
+  if (await page.evaluate(() => window.__app.profile.news.length)) fail(`${name}: unlocks still pending after the pop-up`);
+}
+
+let lessons = 0;
+async function closeLesson(page) {
+  const b = page.locator('.modal-back.in .lesson .btn');
+  if (await b.count()) { await b.first().click(); lessons++; await page.waitForTimeout(300); }
+}
+
 let totalWalks = 0, arrived = 0;
 /** Play the current cave to its end through the UI. Returns the number of actions taken. */
 async function playCave(page, assisted, shot) {
-  if (assisted) await page.evaluate(() => { const r = window.__app.run; r.cave.hp = r.cave.maxHp = 300; window.__app.screen.shownHp = 300; window.__app.screen.renderAll(); });
+  if (assisted) await page.evaluate(() => { const r = window.__app.run; r.cave.hp = r.cave.maxHp = 900; window.__app.screen.shownHp = 900; window.__app.screen.renderAll(); });
   let actions = 0, shotMid = false, stuck = 0, lastSig = '', walks = 0;
   for (let guard = 0; guard < 700; guard++) {
     if ((await phase(page)) !== 'cave') break;
@@ -138,6 +158,7 @@ async function playCave(page, assisted, shot) {
   return actions;
 }
 
+let fusedCount = 0;
 async function playRun(page, tag, assisted, shot) {
   const seen = new Set();
   let caves = 0;
@@ -145,7 +166,17 @@ async function playRun(page, tag, assisted, shot) {
     await page.waitForTimeout(120);
     const p = await phase(page);
     if (!seen.has(p)) { seen.add(p); await page.waitForTimeout(500); await shot(`${tag}-${p}`); }
+    await closeLesson(page);
     if (p === 'route') {
+      if (await page.locator('.region').count()) {
+        const st = await page.evaluate(() => window.__app.run.stratum);
+        await shot(`${tag}-region-${st}`);
+        await page.locator('.region .btn').click();
+        await page.waitForSelector('.options .opt', { timeout: 3000 });
+        if (await page.locator('.region').count()) fail(`${tag}: the region title came back`);
+      }
+      const warden = await page.locator('.door.boss').count();
+      if (warden && !seen.has('warden')) { seen.add('warden'); await shot(`${tag}-warden`); }
       // prefer stops we have not seen yet, to cover every screen
       const kinds = await page.evaluate(() => window.__app.run.options.map((o) => o.kind));
       let i = kinds.findIndex((k) => (k === 'bazaar' && !seen.has('shop')) || (k !== 'cave' && k !== 'bazaar' && !seen.has(k)));
@@ -160,6 +191,7 @@ async function playRun(page, tag, assisted, shot) {
       if (!done) { fail(`${tag}: cave ${caves} did not finish: ${JSON.stringify(await dump(page))}`); await shot('NOT-FINISHED'); return { caves, seen: [...seen], end: 'stuck' }; }
     } else if (p === 'reward') {
       await page.waitForSelector('.choices .card, .choices .btn.primary', { timeout: 8000 });
+      await closeLesson(page);
       const card = page.locator('.choices .card');
       if (await card.count()) {
         await card.first().click();
@@ -169,12 +201,31 @@ async function playRun(page, tag, assisted, shot) {
       }
       await page.locator('.choices .btn.primary').click();
     } else if (p === 'shop') {
-      const buy = page.locator('.shop-grid .card:not(.sold):not(.poor)');
+      const fits = () => page.evaluate(() => { const q = document.querySelector('.page.shop'); return q.scrollHeight - q.clientHeight; });
+      const over = await fits();
+      if (over > 0) fail(`the Bazaar scrolls by ${over}`);
+      const buy = page.locator('.shelf .on-shelf:not(.sold):not(.poor)');
       if (await buy.count()) {
+        const had = await page.evaluate(() => window.__app.run.quartz);
         await buy.first().click();
+        await page.waitForTimeout(120);
+        if ((await page.evaluate(() => window.__app.run.quartz)) !== had) fail('looking at something in the Bazaar bought it');
+        const go = page.locator('.looking .btn.buy:not([disabled])');
+        if (await go.count()) await go.click();
         await page.waitForTimeout(200);
         const replace = page.locator('.modal-back.in .card');
         if (await replace.count()) await replace.first().click();
+      }
+      const fuse = page.locator('.services .btn.fuse:not([disabled])');
+      if (await fuse.count()) {
+        const n = await page.evaluate(() => window.__app.run.kit.length);
+        await fuse.click();
+        await page.locator('.modal-back.in .fuse-go').first().click();
+        await page.waitForTimeout(300);
+        if (!fusedCount++) await shot(`${tag}-fused`);
+        await page.locator('.modal-back.in .fused-now .btn').click();
+        await page.waitForTimeout(250);
+        if ((await page.evaluate(() => window.__app.run.kit.length)) !== n - 1) fail('fusing did not turn two cards into one');
       }
       for (const svc of ['meal', 'upgrade', 'remove']) {
         const b = page.locator(`.services .btn.${svc}:not([disabled])`);
@@ -191,6 +242,7 @@ async function playRun(page, tag, assisted, shot) {
     } else if (p === 'event') {
       const choice = page.locator('.event-actions .btn.choice:not([disabled])');
       if (await choice.count()) { await choice.first().click(); await page.waitForTimeout(200); }
+      if (!(await page.locator('.says.answer p').count())) fail(`${tag}: an encounter gave no answer`);
       await page.locator('.event-actions .btn.primary').click();
     } else if (p === 'spring') {
       const choice = page.locator('.event-actions .btn.choice:not([disabled])');
@@ -243,6 +295,9 @@ for (const [name, dev] of DEVICES) {
   await page.locator('.setup > .btn.big').click();
   await page.waitForFunction(() => window.__app.run);
   console.log('  seed 1:', await page.evaluate(() => window.__app.run.seed));
+  await page.waitForSelector('.region');
+  await shot('region');
+  await page.locator('.region .btn').click();
   await page.locator('.options .opt').first().click();
   await page.waitForSelector('.cave-screen');
   await page.waitForTimeout(2300);
@@ -279,9 +334,11 @@ for (const [name, dev] of DEVICES) {
   await shot(`end-${r1.end}`);
 
   // ---- second run, assisted, should reach the ending
+  const new1 = await pendingNews(page);
   if (r1.end === 'victory') await page.locator('.victory .btn.ghost').click();
   else await page.locator('.over .btn.ghost').click();
   await page.waitForSelector('.title');
+  await closeNews(page, name, new1);
   await page.locator('.menu .btn', { hasText: 'New Descent' }).click();
   await page.waitForSelector('.setup');
   await forceSeed(page, SEEDS[1]);
@@ -296,13 +353,26 @@ for (const [name, dev] of DEVICES) {
   for (const need of ['route', 'cave', 'reward', 'shop']) if (!r2.seen.includes(need) && !r1.seen.includes(need)) fail(`${name}: never saw the ${need} screen`);
 
   // ---- menus
+  const new2 = await pendingNews(page);
   await page.locator('.victory .btn.ghost, .over .btn.ghost').first().click();
   await page.waitForSelector('.title');
+  await closeNews(page, name, new2);
+  await shot('title-after');
+  if (!(await page.locator('.menu .new-dot').count())) fail(`${name}: no dot on the Archive button after a run with new entries`);
   await page.locator('.menu .btn', { hasText: 'Archive' }).click();
   await page.waitForSelector('.archive');
   for (const t of ['Creatures', 'Cards', 'Apps', 'Records']) {
     await page.locator('.tabs .tab', { hasText: t }).click();
     await page.waitForTimeout(250);
+    if (t === 'Cards' || t === 'Apps') {
+      const cards = page.locator('.archive .card:not(.back)');
+      if (await cards.count() < 20) fail(`${name}: the ${t} tab shows too few cards`);
+      await cards.first().click();
+      if (!(await page.locator('.modal-back.in .big-card .card').count())) await page.waitForTimeout(400);
+      if (!(await page.locator('.modal-back.in .big-card .card').count())) fail(`${name}: tapping a card in ${t} did not open it`);
+      await page.locator('.modal-back.in .btn').last().click();
+      await page.waitForTimeout(300);
+    }
     await shot(`archive-${t.toLowerCase()}`);
   }
   await page.locator('.hud .btn').click();
@@ -311,10 +381,15 @@ for (const [name, dev] of DEVICES) {
   await shot('settings');
   const prof = await page.evaluate(() => { const p = window.__app.profile; return { runs: p.runs, wins: p.wins, tut: p.tutorialDone, guide: p.guide.length, lore: p.lore.length }; });
   console.log('  profile', JSON.stringify(prof));
-  if (prof.runs !== 2 || prof.wins !== 1 || !prof.tut) fail(`${name}: profile not updated ${JSON.stringify(prof)}`);
+  if (prof.runs !== 2 || prof.wins !== [r1, r2].filter((r) => r.end === 'victory').length || !prof.tut) fail(`${name}: profile not updated ${JSON.stringify(prof)}`);
   await ctx.close();
 }
 
+console.log(`  lessons shown: ${lessons}, unlock pop-ups: ${news}`);
+if (!news) fail('the unlock pop-up never appeared');
+if (lessons !== 2 * DEVICES.length) fail(`expected two lessons per player, saw ${lessons}`);
+console.log(`  fused at the bazaar: ${fusedCount}`);
+if (!fusedCount) fail('no fusion was ever made');
 console.log(`  long walks: ${totalWalks}, arrived ${arrived} (the rest were interrupted)`);
 await browser.close();
 server.kill();
