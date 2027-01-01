@@ -35,6 +35,8 @@ export interface Mob {
   dir?: number;
   /** the Boiler: its HP when it began to build */
   mark?: number;
+  /** a Pocket Newt: Quartz of yours it has on it */
+  bag?: number;
   /** already photographed this cave */
   snapped?: boolean;
 }
@@ -121,6 +123,8 @@ export interface CaveState {
   found: number;
   /** lore ids collected this cave */
   lore: string[];
+  /** Quartz you walked in with, which something here might take */
+  purse?: number;
   /** set when Cloud Backup saved you in this cave */
   backupUsed?: boolean;
   /** Dana's Hard Hat: true until it takes a hit, false once cracked, absent for everyone else */

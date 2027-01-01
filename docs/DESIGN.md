@@ -58,7 +58,7 @@ phone in your pocket) works, and where it does not.
 - **Signal.** Relays flood open cave with Bars (0–5). Rock blocks it, crystal passes it weakened, moss
   soaks it, dead air kills it. **Tech** cards multiply by the Bars where you stand and do nothing at 0,
   so where you fight matters as much as what you play. Some creatures care too: Sweepers are docile in
-  signal and hostile out of it; Static Moths eat relays; the Silence carries dead air with it; the Root
+  signal and hostile out of it; Static Moths eat relays; Pocket Newts take Quartz and Snuffers take Light; the Silence carries dead air with it; the Root
   is armoured by every relay that is off.
 - **Perfect information.** Nothing in the creature phase is random. Every creature shows what it will do,
   every reachable cell shows what ending the turn there would cost, and the End Turn button shows the
@@ -95,7 +95,7 @@ Pressure levels 1–8 stack modifiers after each win; a Daily Descent gives ever
 
 - 48 cards in four families (4 unlockable), each with an upgrade, plus 20 fused cards
 - 27 apps (passives with up to 3 levels; 5 slots)
-- 8 creatures + 9 wardens (two for each of the first four strata, one of which turns up), each with its own deterministic behaviour
+- 15 creatures + 9 wardens (two for each of the first four strata, one of which turns up), each with its own deterministic behaviour
 - 5 strata with their own palette, hazard, cave names and music mode
 - 10 cave quirks, 12 encounters, 32 data packets
 - 4 explorers, 9 difficulty levels, daily seed, endless mode

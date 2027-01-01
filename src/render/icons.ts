@@ -371,7 +371,7 @@ function fuseMark(c: C, col: string, solid: boolean) {
 
 // ---------------------------------------------------------------- creatures
 
-const MOB_DRAW: Record<string, (c: C) => void> = {
+export const MOB_DRAW: Record<string, (c: C) => void> = {
   grub: (c) => {
     for (const [x, r] of [[24, 13], [8, 17], [-12, 19]]) { circle(c, x, 10, r); fillStroke(c, '#c9b48a'); }
     circle(c, -28, 4, 16); fillStroke(c, '#e0cfa6');
@@ -425,6 +425,56 @@ const MOB_DRAW: Record<string, (c: C) => void> = {
     c.beginPath(); c.arc(0, 2, 26, Math.PI, 0); c.closePath(); fillStroke(c, '#9b5cff', 5);
     dot(c, -10, -10, 4, '#e6ccff'); dot(c, 8, -14, 3, '#e6ccff');
     eyes(c, 0, 12, 5, 3.5);
+  },
+  newt: (c) => {
+    bar(c, [20, 18, 38, 20, 42, 4, 32, -4], 8, '#3f9fb0');
+    for (const s of [-16, 14]) bar(c, [s, 24, s - 4, 36], 6, '#3f9fb0');
+    c.beginPath(); c.ellipse(2, 14, 27, 17, 0, 0, Math.PI * 2); fillStroke(c, '#5cc2d4');
+    circle(c, -20, -8, 18); fillStroke(c, '#5cc2d4');
+    rr(c, -2, 8, 22, 16, 5); fillStroke(c, '#a9774a', 4); line(c, [-2, 12, 20, 12], 3);
+    glow(c, VIOLET, 8, () => { poly(c, [9, -8, 16, 0, 9, 9, 2, 0]); fillStroke(c, '#d59bff', 4); });
+    eyes(c, -22, -12, 7, 5); line(c, [-28, 0, -20, 3, -12, 0], 3);
+  },
+  ringtone: (c) => {
+    for (const s of [-1, 1]) { poly(c, [s * 8, -2, s * 30, -26, s * 46, -6, s * 38, 0, s * 34, 12, s * 24, 6, s * 14, 16]); fillStroke(c, '#5b4a8a', 5); }
+    for (const s of [-1, 1]) { poly(c, [s * 4, -18, s * 16, -38, s * 18, -12]); fillStroke(c, '#7a66b0', 5); }
+    c.beginPath(); c.ellipse(0, 2, 18, 21, 0, 0, Math.PI * 2); fillStroke(c, '#7a66b0');
+    eyes(c, 0, -5, 7, 5, WARM);
+    c.beginPath(); c.ellipse(0, 11, 7, 8, 0, 0, Math.PI * 2); fillStroke(c, '#2a1030', 3);
+    for (const s of [-1, 1]) arcs(c, s * 20, 24, 2, 9, 8, '#ffb03d', 4, 0.6, s > 0 ? 0.5 : Math.PI - 0.5);
+  },
+  parasol: (c) => {
+    line(c, [-8, 30, -12, 40], 5); line(c, [8, 30, 12, 40], 5);
+    rr(c, -11, -2, 22, 34, 9); fillStroke(c, BONE, 5);
+    c.beginPath(); c.moveTo(-46, 4); c.bezierCurveTo(-42, -50, 42, -50, 46, 4);
+    for (let k = 0; k < 4; k++) { const x = 46 - k * 23; c.quadraticCurveTo(x - 11.5, -8, x - 23, 4); }
+    c.closePath(); fillStroke(c, '#ff8fb8');
+    line(c, [0, -36, -23, 2], 3); line(c, [0, -36, 0, 0], 3); line(c, [0, -36, 23, 2], 3); dot(c, 0, -40, 5, INK);
+    eyes(c, 0, 12, 5, 4);
+  },
+  gasbag: (c) => {
+    bar(c, [0, 28, -5, 36, 4, 42], 4, '#8a9a3a');
+    glow(c, MOSS, 12, () => { circle(c, 0, -4, 33); fillStroke(c, '#c6d84a'); });
+    c.beginPath(); c.ellipse(-12, -18, 9, 6, -0.6, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,.55)'; c.fill();
+    for (const [x, y, r] of [[18, -16, 5], [22, 4, 4], [-22, 8, 4]]) dot(c, x, y, r, '#8a9a3a');
+    eyes(c, 0, -6, 9, 5); c.beginPath(); c.ellipse(0, 11, 5, 4, 0, 0, Math.PI * 2); fillStroke(c, '#5d6b1a', 3);
+  },
+  custard: (c) => {
+    glow(c, '#ff8a3d', 12, () => { c.beginPath(); c.moveTo(-40, 32); c.bezierCurveTo(-46, 2, -30, -8, -24, -24); c.bezierCurveTo(-16, -42, 16, -42, 24, -24); c.bezierCurveTo(30, -8, 46, 2, 40, 32); c.closePath(); fillStroke(c, '#ffc04a'); });
+    c.beginPath(); c.moveTo(-24, -22); c.bezierCurveTo(-14, -44, 14, -44, 24, -22); c.quadraticCurveTo(20, -8, 13, -16); c.quadraticCurveTo(6, 0, -1, -13); c.quadraticCurveTo(-10, -3, -14, -15); c.quadraticCurveTo(-21, -9, -24, -22); c.closePath(); fillStroke(c, '#c9402a', 4);
+    line(c, [0, 0, 0, 31], 3, 'rgba(150,60,10,.55)');
+    eyes(c, 0, 8, 13, 5); line(c, [-8, 21, 0, 24, 8, 21], 4);
+  },
+  dollop: (c) => {
+    glow(c, '#ff8a3d', 10, () => { c.beginPath(); c.moveTo(-28, 30); c.bezierCurveTo(-34, 4, -12, 6, 2, -20); c.bezierCurveTo(12, 4, 34, 6, 28, 30); c.closePath(); fillStroke(c, '#ffc04a'); });
+    eyes(c, 0, 12, 8, 5); line(c, [-5, 23, 5, 23], 3.5);
+  },
+  snuffer: (c) => {
+    bar(c, [22, -10, 42, -24], 6, '#8a7a4a'); circle(c, 44, -26, 6); fillStroke(c, '#c9a84a', 4);
+    for (const s of [-1, 1]) line(c, [s * 12, 32, s * 16, 42], 5);
+    poly(c, [0, -40, 32, 30, -32, 30]); fillStroke(c, '#8f86bd'); rr(c, -36, 24, 72, 11, 5); fillStroke(c, '#b3a9de', 5);
+    glow(c, '#8ab4ff', 8, () => eyes(c, 0, 4, 9, 6, '#cfe0ff'));
+    for (const [x, y, r] of [[-4, -44, 4], [4, -48, 3]]) dot(c, x, y, r, '#9a93b3');
   },
   hoarder: (c) => {
     c.beginPath(); c.ellipse(0, 14, 40, 30, 0, 0, Math.PI * 2); fillStroke(c, '#6a5a70');
