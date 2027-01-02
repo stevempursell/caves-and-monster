@@ -3,11 +3,11 @@ import { fmtData, fmtMult } from '../src/core/format';
 import { Rng } from '../src/core/rng';
 import { generateCave } from '../src/core/gen';
 import { computeSignal, manhattan, neighbors4, type Ctx } from '../src/core/signal';
-import { aimedCells, createCave, endTurn, exitOpen, inDark, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
+import { aimedCells, hitMob, createCave, endTurn, exitOpen, inDark, forecast, playCard, playerBars, reachable, tapActions, tapCell, validTargets, walkable, cardBlocked, makeMob, descend, nothingLeft, quietTurn, travelLeg, travelMap } from '../src/core/cave';
 import { UNLOCK_HINT, defaultProfile, migrateProfile, reportRun } from '../src/core/meta';
 import { CORE, bossOf, newRun, chooseOption, finishCave, advance, installApp, appLevel, fusionsIn, shopFuse, springFuse, shopBuy, leaveNode, takeRewardCard, takeRewardApp, runScore, runTap, runPlay, runEndTurn, runDescend } from '../src/core/run';
 import { CARDS, CARD_LIST, FUSIONS, cardText, partnerHeld } from '../src/core/content/cards';
-import { APP_DRAW } from '../src/render/icons';
+import { APP_DRAW, MOB_DRAW } from '../src/render/icons';
 import { APP_LIST, appText } from '../src/core/content/apps';
 import { CREATURES } from '../src/core/content/creatures';
 import { EXPLORERS } from '../src/core/content/explorers';
@@ -560,6 +560,99 @@ describe('families and fusion', () => {
     run.phase = 'over';
     reportRun(profile, run);
     expect(profile.fusions.sort()).toEqual(['blindguard', 'jackhammer']);
+  });
+});
+
+describe('the newer creatures', () => {
+  const put = (cave: CaveState, id: string, cell: number, awake = true) => { const m = makeMob(cave, ctx(), id, cell, awake); cave.mobs.push(m); return m; };
+  const at = (x: number, y: number) => y * 7 + x;
+  const arena = () => { const cave = room([]); Object.assign(cave, { hat: false, pos: at(3, 6), light: 8, purse: 20 }); return cave; };
+  const end = (cave: CaveState) => endTurn(cave, ctx(), new Rng(1));
+  const strike = (cave: CaveState, id: string, cell: number) => { cave.hand = [{ uid: 1, id }]; cave.energy = 9; expect(playCard(cave, ctx(), new Rng(1), 0, cell).ok).toBe(true); };
+
+  it('a Pocket Newt takes Quartz and no HP, runs, and gives it back when caught', () => {
+    const cave = arena(), m = put(cave, 'newt', at(3, 4));
+    expect(forecast(cave, ctx()).mobs.get(m.uid)).toMatchObject({ note: 'steal', n: 6, dmg: 0 });
+    end(cave);
+    expect([cave.hp, cave.found, m.bag]).toEqual([20, -6, 6]);
+    const near = manhattan(cave, m.cell, cave.pos);
+    end(cave);
+    expect(manhattan(cave, m.cell, cave.pos)).toBeGreaterThan(near);
+    m.hp = 1; cave.pos = m.cell + (m.cell % 7 > 1 ? -1 : 1);
+    strike(cave, 'pickaxe', m.cell);
+    expect(cave.found).toBe(CREATURES.newt.loot);
+    const poor = arena(); poor.purse = 3; put(poor, 'newt', at(3, 5)); end(poor);
+    expect(poor.found).toBe(-3); // never more than you have
+  });
+  it('what was stolen comes off your Quartz, and never below nothing', () => {
+    const run = newRun({ ...defaultProfile(), tutorialDone: true }, { explorer: 'surveyor', seed: 4 });
+    run.quartz = 6;
+    chooseOption(run, 0);
+    expect(run.cave!.purse).toBe(6);
+    run.pending!.bonusQuartz = 0; run.cave!.light = 0; run.cave!.found = -6; run.cave!.phase = 'won';
+    finishCave(run);
+    expect(run.quartz).toBe(8); // the 8 for charting it
+    expect(run.reward!.breakdown).toContainEqual(['Stolen', -6]);
+  });
+  it('a Ringtone Bat gives one turn of warning, then wakes everything', () => {
+    const cave = arena(); put(cave, 'ringtone', at(1, 1)); const g = put(cave, 'grub', at(5, 1), false);
+    expect(forecast(cave, ctx()).mobs.values().next().value!.note).toBe('aim');
+    end(cave);
+    expect(g.awake).toBe(false);
+    expect(forecast(cave, ctx()).mobs.values().next().value!.note).toBe('ring');
+    const home = g.cell;
+    end(cave);
+    expect([g.awake, g.cell]).toEqual([true, home]);
+  });
+  it('a Parasol shelters those within 2 cells, but not itself and not from Poison', () => {
+    const cave = arena(), m = put(cave, 'grub', at(3, 5)), p = put(cave, 'parasol', at(3, 3));
+    m.hp = p.hp = 30;
+    strike(cave, 'pickaxe', m.cell);
+    const soaked = 30 - m.hp;
+    p.cell = at(1, 1); m.hp = 30; cave.chain = {};
+    strike(cave, 'pickaxe', m.cell);
+    expect(30 - m.hp).toBe(soaked + 3);
+  });
+  it('a Gasbag bursts on whatever is beside it, and one burst can set off the next', () => {
+    const cave = arena(), a = put(cave, 'gasbag', at(3, 5)), b = put(cave, 'gasbag', at(3, 4)), g = put(cave, 'grub', at(3, 3));
+    a.hp = b.hp = 1; g.hp = 20;
+    strike(cave, 'pickaxe', a.cell);
+    expect(cave.mobs).toEqual([g]);
+    expect([cave.hp, g.hp]).toEqual([15, 15]);
+    const last = arena(), m = put(last, 'gasbag', at(3, 5)); m.hp = 1; last.hp = 5;
+    strike(last, 'pickaxe', m.cell);
+    expect(last.phase).toBe('dead');
+  });
+  it('clearing the floor with a burst opens exactly one way down', () => {
+    const cave = arena(), a = put(cave, 'gasbag', at(3, 4)), b = put(cave, 'gasbag', at(3, 3)); a.hp = b.hp = 1;
+    cave.hand = [{ uid: 1, id: 'sling' }]; cave.energy = 9;
+    const r = playCard(cave, ctx(), new Rng(1), 0, a.cell);
+    expect(r.events.filter((e) => e.t === 'cleared').length).toBe(1);
+    expect(cave.hole).toBe(b.cell);
+  });
+  it('a Magma Custard splits under a big hit and keeps its HP between the halves', () => {
+    const cave = arena(), m = put(cave, 'custard', at(3, 5)); m.hp = 30;
+    hitMob(cave, ctx(), m, 7, [], false);
+    expect(cave.mobs.length).toBe(1);
+    hitMob(cave, ctx(), m, 8, [], false);
+    expect(cave.mobs.map((x) => [x.id, x.hp])).toEqual([['dollop', 8], ['dollop', 7]]);
+    expect(new Set(cave.mobs.map((x) => x.uid)).size).toBe(2);
+    hitMob(cave, ctx(), cave.mobs[0], 7, [], false);
+    expect(cave.mobs.length).toBe(2);
+  });
+  it('a Snuffer takes Light, and bites only in the dark', () => {
+    const cave = arena(); put(cave, 'snuffer', at(3, 5));
+    expect(forecast(cave, ctx())).toMatchObject({ damage: 0, light: 5 });
+    end(cave);
+    expect([cave.hp, cave.light]).toEqual([20, 5]);
+    cave.light = 0;
+    const f = forecast(cave, ctx());
+    expect(f.damage - f.dark).toBe(CREATURES.snuffer.atk);
+  });
+  it('every creature has a picture, a note and a region, or is made by another', () => {
+    for (const c of Object.values(CREATURES)) { expect(MOB_DRAW[c.id], c.id).toBeTruthy(); expect(c.note.length, c.id).toBeGreaterThan(10); }
+    const loose = Object.values(CREATURES).filter((c) => !c.boss && !c.w.some((x) => x > 0)).map((c) => c.id);
+    expect(loose).toEqual(['sporeling', 'dollop']);
   });
 });
 

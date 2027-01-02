@@ -12,7 +12,7 @@ export interface CaveEvent {
   t:
     | 'move' | 'reveal' | 'wake' | 'pickup' | 'relay' | 'hit' | 'kill' | 'hurt' | 'block' | 'heal' | 'draw'
     | 'stun' | 'push' | 'poison' | 'docile' | 'deploy' | 'expire' | 'mobmove' | 'mobattack' | 'spawn' | 'dig'
-    | 'beam' | 'aim' | 'photo' | 'backup' | 'light' | 'gain' | 'drain' | 'won' | 'dead' | 'lore' | 'text' | 'dark' | 'cleared' | 'hat';
+    | 'beam' | 'aim' | 'photo' | 'backup' | 'light' | 'gain' | 'drain' | 'won' | 'dead' | 'lore' | 'text' | 'dark' | 'cleared' | 'hat' | 'steal' | 'snuff' | 'ring';
   cell?: number;
   to?: number;
   n?: number;
@@ -247,7 +247,13 @@ export function drawCards(cave: CaveState, rng: Rng, n: number, ev?: CaveEvent[]
 
 // ---------------------------------------------------------------- damage
 
+/** Standing close enough to a Parasol to be under it. */
+export const sheltered = (cave: CaveState, m: Mob) => cave.mobs.some((x) => x !== m && x.id === 'parasol' && x.awake && manhattan(cave, x.cell, m.cell) <= 2);
+
 function armorOf(cave: CaveState, m: Mob): number {
+  return ownArmor(cave, m) + (sheltered(cave, m) ? 3 : 0);
+}
+function ownArmor(cave: CaveState, m: Mob): number {
   if (m.id === 'sergeant' && m.stun > 0) return 0;
   if (m.id === 'root') return 3 * cave.relays.filter((r) => !r.on).length;
   return CREATURES[m.id].armor ?? 0;
@@ -256,7 +262,7 @@ function armorOf(cave: CaveState, m: Mob): number {
 function killMob(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
   cave.mobs = cave.mobs.filter((x) => x !== m);
   const def = CREATURES[m.id];
-  const loot = def.loot + (def.loot > 0 ? lvl(ctx, 'filter') : 0);
+  const loot = def.loot + (def.loot > 0 ? lvl(ctx, 'filter') : 0) + (m.bag ?? 0);
   cave.found += loot;
   cave.kills++;
   ev.push({ t: 'kill', uid: m.uid, id: m.id, cell: m.cell, n: loot });
@@ -268,7 +274,15 @@ function killMob(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
     cave.hole = m.cell;
     ev.push({ t: 'cleared', cell: m.cell });
   }
+  if (m.id === 'gasbag' && cave.phase === 'play') {
+    const cells = [m.cell, ...neighbors4(cave, m.cell).filter((c) => walkable(cave, c))];
+    ev.push({ t: 'beam', uid: m.uid, cells, id: 'blast' });
+    for (const x of [...cave.mobs]) if (cells.includes(x.cell)) hitMob(cave, ctx, x, BURST, ev, false);
+    if (cells.includes(cave.pos)) hurt(cave, ctx, BURST, ev, { cause: 'a Gasbag' });
+  }
 }
+
+const BURST = 5, SPLIT = 8;
 
 /** Damage to a creature. `attack` = a card of yours (gets attack bonuses, soaked by armour). */
 export function hitMob(cave: CaveState, ctx: Ctx, m: Mob, dmg: number, ev: CaveEvent[], attack = true, sig?: SignalResult): number {
@@ -285,6 +299,16 @@ export function hitMob(cave: CaveState, ctx: Ctx, m: Mob, dmg: number, ev: CaveE
   m.hp -= dmg;
   ev.push({ t: 'hit', uid: m.uid, cell: m.cell, n: dmg });
   if (m.hp <= 0) killMob(cave, ctx, m, ev);
+  else if (m.id === 'custard' && dmg >= SPLIT && m.hp > 1) {
+    const c = freeBeside(cave, m.cell);
+    if (c >= 0) {
+      const half = Math.floor(m.hp / 2);
+      Object.assign(m, { id: 'dollop', hp: m.hp - half, maxHp: m.hp - half, atk: Math.ceil(m.atk * 0.6) });
+      const n: Mob = { ...m, uid: cave.nextUid++, cell: c, hp: half, maxHp: half };
+      cave.mobs.push(n);
+      ev.push({ t: 'spawn', uid: n.uid, id: n.id, cell: c });
+    }
+  }
   return dmg;
 }
 
@@ -945,8 +969,29 @@ function chase(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
   }
 }
 
+/** Go for you, or for a decoy. True if it ends up beside you and able to do what it came for. */
+function reachYou(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]): boolean {
+  const decoy = cave.deploys.find((d) => d.kind === 'decoy' && manhattan(cave, d.cell, m.cell) <= 5);
+  const target = decoy ? decoy.cell : cave.pos;
+  return approach(cave, ctx, m, target, CREATURES[m.id].move, ev) && m.stun === 0 && !decoy && manhattan(cave, m.cell, target) === 1;
+}
+
+/** Step by step to wherever is farthest from you on foot. */
+function flee(cave: CaveState, ctx: Ctx, m: Mob, ev: CaveEvent[]) {
+  const field = fieldTo(cave, cave.pos, m);
+  const from = m.cell;
+  for (let budget = CREATURES[m.id].move; budget > 0; budget--) {
+    const best = neighbors4(cave, m.cell).filter((v) => free(cave, v)).reduce((a, v) => ((field.get(v) ?? 0) > (field.get(a) ?? 0) ? v : a), m.cell);
+    if (best === m.cell) break;
+    m.cell = best;
+    if (springSnare(cave, ctx, m, ev)) break;
+  }
+  if (m.cell !== from && cave.mobs.includes(m)) ev.push({ t: 'mobmove', uid: m.uid, cell: from, to: m.cell });
+}
+
 /** Everything that lives here takes its turn. Deterministic. */
 export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
+  let rang = false;
   for (const m of [...cave.mobs]) {
     if (cave.phase !== 'play') return;
     if (!cave.mobs.includes(m)) continue;
@@ -986,6 +1031,35 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
       case 'drone':
         if (computeSignal(cave, ctx).bars[m.cell] >= 2) break;
         chase(cave, ctx, m, ev);
+        break;
+      case 'thief': {
+        if (m.bag) { flee(cave, ctx, m, ev); break; }
+        if (!reachYou(cave, ctx, m, ev)) break;
+        const n = Math.min(6, (cave.purse ?? 0) + cave.found);
+        if (n <= 0) { bite(cave, ctx, m, m.atk, ev, true); break; }
+        cave.found -= n;
+        m.bag = n;
+        ev.push({ t: 'steal', uid: m.uid, cell: m.cell, to: cave.pos, n });
+        break;
+      }
+      case 'parasol': {
+        const near = cave.mobs.filter((x) => x !== m && x.id !== m.id).sort((a, b) => manhattan(cave, a.cell, m.cell) - manhattan(cave, b.cell, m.cell))[0];
+        if (!near) { chase(cave, ctx, m, ev); break; }
+        if (approach(cave, ctx, m, near.cell, def.move, ev) && m.stun === 0 && manhattan(cave, m.cell, cave.pos) === 1) bite(cave, ctx, m, m.atk, ev, true);
+        break;
+      }
+      case 'bell':
+        if (cave.mobs.some((x) => !x.awake)) {
+          if (m.cd++ === 0) { ev.push({ t: 'aim', uid: m.uid, cell: m.cell, text: 'DEEP BREATH' }); break; }
+          rang = true;
+          ev.push({ t: 'ring', uid: m.uid, cell: m.cell });
+        } else chase(cave, ctx, m, ev);
+        break;
+      case 'snuffer':
+        if (!reachYou(cave, ctx, m, ev)) break;
+        if (cave.light <= 0) { bite(cave, ctx, m, m.atk, ev, true); break; }
+        ev.push({ t: 'snuff', uid: m.uid, cell: m.cell, to: cave.pos, n: Math.min(2, cave.light) });
+        cave.light = Math.max(0, cave.light - 2);
         break;
       case 'hoarder':
         m.cd++;
@@ -1056,6 +1130,8 @@ export function mobPhase(cave: CaveState, ctx: Ctx, ev: CaveEvent[]) {
       }
     }
   }
+  // woken last, so that none of them acts on the same turn
+  if (rang) for (const m of cave.mobs) m.awake = true;
 }
 
 /** The Drill Sergeant walks until you are in a clear line, revs, and goes down that line on its next turn, wherever you are by then. */
@@ -1216,7 +1292,9 @@ export interface Forecast {
   dark: number;
   dead: boolean;
   /** per creature uid: damage it deals to you, whether it moves, special marker */
-  mobs: Map<number, { dmg: number; moves: boolean; note?: 'aim' | 'beam' | 'spawn' | 'drain' }>;
+  mobs: Map<number, { dmg: number; moves: boolean; note?: 'aim' | 'beam' | 'spawn' | 'drain' | 'steal' | 'snuff' | 'ring'; n?: number }>;
+  /** Light left after the turn */
+  light: number;
   beam: number[];
 }
 
@@ -1240,12 +1318,13 @@ export function forecast(cave: CaveState, ctx: Ctx, at = cave.pos): Forecast {
     else if (e.t === 'mobmove') get(e.uid).moves = true;
     else if (e.t === 'aim') { if (e.id !== 'fizzle') get(e.uid).note = 'aim'; }
     else if (e.t === 'beam') { get(e.uid).note = 'beam'; beam = e.cells ?? []; }
-    else if (e.t === 'drain') get(e.uid).note = 'drain';
+    else if (e.t === 'drain' || e.t === 'ring') get(e.uid).note = e.t;
+    else if (e.t === 'steal' || e.t === 'snuff') Object.assign(get(e.uid), { note: e.t, n: e.n });
   }
   for (const e of ev) if (e.t === 'spawn') for (const m of cave.mobs) if (CREATURES[m.id].boss) get(m.uid).note ??= 'spawn';
   let dark = 0;
   for (const e of ev) if (e.t === 'hurt' && e.text === 'the dark') dark += e.n ?? 0;
-  return { damage: hp - c.hp, dark: Math.min(dark, Math.max(0, hp - c.hp)), dead: c.phase === 'dead', mobs, beam };
+  return { damage: hp - c.hp, dark: Math.min(dark, Math.max(0, hp - c.hp)), dead: c.phase === 'dead', mobs, beam, light: c.light };
 }
 
 /** Cells a warden will strike when you end the turn, if it has lined something up. */

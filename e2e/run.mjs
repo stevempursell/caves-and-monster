@@ -37,7 +37,8 @@ const ALL_DEVICES = [
 ];
 
 const phase = (page) => page.evaluate(() => (window.__app.run ? window.__app.run.phase : 'none:' + (window.__app.screen?.constructor?.name ?? '')));
-const idle = (page) => page.waitForFunction(() => !window.__app.screen?.busy, null, { timeout: 15000 });
+/** Nothing is playing out, or a card is up that only a tap will move. */
+const idle = (page) => page.waitForFunction(() => !window.__app.screen?.busy || document.querySelector('.veil:not(.out)'), null, { timeout: 15000 });
 
 const only = process.argv.find((a) => a.startsWith('--device='))?.split('=')[1];
 const SEEDS = (process.argv.find((a) => a.startsWith('--seeds='))?.split('=')[1] ?? '').split(',').filter(Boolean).map(Number);
@@ -62,11 +63,12 @@ async function tapCell(page, cell) {
 }
 
 async function dismissOverlays(page) {
-  // the 'data packet recovered' note floats over the cave for five seconds and takes taps meant for the cells under it
+  // the 'data packet recovered' note floats over the cave until the next tap and takes taps meant for the cells under it
   await page.evaluate(() => document.querySelectorAll('.lore-pop').forEach((e) => e.remove()));
   for (let k = 0; k < 6; k++) {
-    const intro = page.locator('.cave-intro:not(.out)');
-    if (await intro.count()) { await intro.first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(120); continue; }
+    // the card that names a cave, or the one that sums it up
+    const card = page.locator('.veil:not(.out)');
+    if (await card.count()) { await card.first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(150); continue; }
     const hint = page.locator('.tut .btn');
     if (await hint.count()) { await hint.first().click({ timeout: 800 }).catch(() => {}); await page.waitForTimeout(120); continue; }
     const modalBtn = page.locator('.modal-back.in .modal .btn');
@@ -128,6 +130,9 @@ async function playCave(page, assisted, shot) {
       await card.click();
       if (a.target >= 0) await tapCell(page, a.target);
       else await card.click(); // second tap plays a card that needs no target
+      const sure = page.locator('.modal-back.in .btn.danger'); // playing it here would be fatal
+      await page.waitForTimeout(80);
+      if (await sure.count()) await sure.first().click();
     } else if (a.kind === 'end') {
       // on a quiet turn, sometimes walk on to a far cell instead: one tap has to end turns and arrive (or be interrupted)
       const far = walks < 2 ? await page.evaluate(() => { const t = [...window.__app.screen.board.travel]; return t.length ? { cell: t[t.length - 1][0], turns: t[t.length - 1][1], turn: window.__app.run.cave.turn, light: window.__app.run.cave.light, hp: window.__app.run.cave.hp } : null; }) : null;
@@ -300,7 +305,10 @@ for (const [name, dev] of DEVICES) {
   await page.locator('.region .btn').click();
   await page.locator('.options .opt').first().click();
   await page.waitForSelector('.cave-screen');
-  await page.waitForTimeout(2300);
+  await page.waitForTimeout(3000);
+  if (!(await page.locator('.veil .cave-intro').count())) fail(`${name}: the card that names the cave left before it was tapped`);
+  await page.locator('.veil').click();
+  await page.waitForTimeout(500);
   await shot('cave-tutorial');
   if (!(await page.locator('.tut').count())) fail(`${name}: no tutorial hint on the first cave`);
 

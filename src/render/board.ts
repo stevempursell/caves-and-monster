@@ -3,7 +3,7 @@ import type { Palette } from '../core/content/strata';
 import { STRATA } from '../core/content/strata';
 import { CREATURES } from '../core/content/creatures';
 import { computeSignal, deadCells, type Ctx, type SignalResult } from '../core/signal';
-import { exitOpen, type Forecast, type TapAction, inDark } from '../core/cave';
+import { exitOpen, type Forecast, type TapAction, inDark, sheltered } from '../core/cave';
 import { drawMob, drawThing } from './icons';
 
 interface FloatText { x: number; y: number; text: string; color: string; t0: number; dur: number; size: number; }
@@ -553,6 +553,11 @@ export class BoardView {
         c.beginPath(); c.arc(mx, my, cs * 0.6, 0, Math.PI * 2); c.fill();
       }
       drawMob(c, m.id, mx, my + breathe, size, { dim: !m.awake });
+      if (m.awake && sheltered(cave, m)) {
+        c.beginPath(); c.arc(mx, my - cs * 0.02, cs * 0.46, Math.PI * 1.12, Math.PI * 1.88);
+        c.lineWidth = cs * 0.07; c.lineCap = 'round'; c.strokeStyle = '#ffb3d1'; c.stroke();
+      }
+      if (m.bag) text(`◆${m.bag}`, mx - cs * 0.26, my - cs * 0.32, cs * 0.2, '#d59bff');
       // HP pill
       const hw = cs * 0.52, hy = my + cs * 0.36;
       c.fillStyle = '#05030a';
@@ -569,6 +574,9 @@ export class BoardView {
       else if (f?.note === 'aim') { badge = '◎'; bcol = '#ff9a4a'; }
       else if (f && f.dmg > 0) { badge = String(f.dmg); bbg = '#c42b2b'; }
       else if (f?.note === 'beam') { badge = '!'; bbg = '#c42b2b'; }
+      else if (f?.note === 'steal') { badge = '◆'; bcol = '#d59bff'; }
+      else if (f?.note === 'snuff') { badge = `−${f.n}`; bcol = '#ffc35a'; }
+      else if (f?.note === 'ring') { badge = '!'; bbg = '#b8641c'; }
       else if (f?.note === 'drain') { badge = '⌁'; bcol = '#3df5ff'; }
       else if (f?.moves) { badge = '›'; bcol = '#ffc35a'; }
       if (badge) {

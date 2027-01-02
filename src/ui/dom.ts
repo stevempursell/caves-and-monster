@@ -72,17 +72,50 @@ export function clear(el: HTMLElement) {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
-let toastTimer = 0;
+/** Long enough to have noticed something, so a tap already on its way does not clear it unread. */
+const NOTICE = 500;
+
+/** A notice at the top of the screen, under any others. It stays until the next tap anywhere, and that tap still does what it was for. */
+export function notice(el: HTMLElement, gone?: () => void) {
+  let stack = document.getElementById('notices');
+  if (!stack) document.body.appendChild((stack = h('div', { id: 'notices' })));
+  stack.appendChild(el);
+  const shown = performance.now();
+  const off = () => {
+    if (el.isConnected && performance.now() - shown < NOTICE) return;
+    document.removeEventListener('pointerdown', off, true);
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 400);
+    gone?.();
+  };
+  document.addEventListener('pointerdown', off, true);
+}
+
+/** A card the game waits behind until it is tapped away. Resolves on the tap, which reaches nothing underneath. */
+export function untilTap(parent: HTMLElement, card: HTMLElement, label = 'Tap to continue'): Promise<void> {
+  card.appendChild(h('div', { class: 'tap-on' }, label));
+  const veil = h('div', { class: 'veil', role: 'button', 'aria-label': label }, card);
+  parent.appendChild(veil);
+  const shown = performance.now();
+  return new Promise((done) => veil.addEventListener('click', () => {
+    if (performance.now() - shown < NOTICE || veil.classList.contains('out')) return;
+    veil.classList.add('out');
+    setTimeout(() => veil.remove(), 300);
+    done();
+  }));
+}
+
+const waiting: [string, string][] = [];
+/** A one-line message at the top. Each stays until a tap; several wait their turn. */
 export function toast(msg: string, kind: 'info' | 'bad' | 'good' = 'info') {
-  let t = document.getElementById('toast');
-  if (!t) {
-    t = h('div', { id: 'toast' });
-    document.body.appendChild(t);
-  }
-  t.textContent = msg;
-  t.className = `show ${kind}`;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (t!.className = kind), 1800);
+  if (waiting.some(([m]) => m === msg)) return;
+  waiting.push([msg, kind]);
+  if (waiting.length === 1) nextToast();
+}
+function nextToast() {
+  if (!waiting.length) return;
+  const [msg, kind] = waiting[0];
+  notice(h('div', { class: `toast ${kind}`, role: 'status' }, msg), () => { waiting.shift(); nextToast(); });
 }
 
 export interface ModalHandle {

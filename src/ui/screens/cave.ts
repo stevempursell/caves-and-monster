@@ -7,16 +7,17 @@ import { CREATURES } from '../../core/content/creatures';
 import { QUIRKS, STRATA } from '../../core/content/strata';
 import { EXPLORER_BY_ID } from '../../core/content/explorers';
 import { LORE_BY_ID } from '../../core/content/lore';
+import { Rng } from '../../core/rng';
 import { computeSignal } from '../../core/signal';
 import {
-  aimedCells, cardBlocked, chainReady, darkBite, darkRings, deployAt, exitOpen, forecast, inDark, mobAt, needsTarget, nothingLeft, playerBars, quietTurn, relayAt, tapActions,
+  aimedCells, cardBlocked, chainReady, darkBite, darkRings, deployAt, exitOpen, forecast, inDark, mobAt, needsTarget, nothingLeft, playerBars, previewPlay, quietTurn, relayAt, tapActions,
   travelLeg, travelMap, validTargets, wayDown,
   type CaveEvent,
 } from '../../core/cave';
 import { CORE, ctxOf, finishCave, runDescend, runEndTurn, runPlay, runTap, type RunActResult } from '../../core/run';
 import { audio } from '../../audio/audio';
 import { haptic } from '../../platform/platform';
-import { h, btn, clear, toast, modal, sleep, confirmModal } from '../dom';
+import { h, btn, clear, toast, modal, notice, sleep, confirmModal, untilTap } from '../dom';
 import { Q, appStrip, costPips, famStyle, hpPill, kitModal, mobInfo, pauseMenu, showCard } from '../common';
 
 interface Hint {
@@ -35,6 +36,7 @@ interface Hint {
 const AIM: Record<string, [string, string]> = {
   auditor: ['Taking aim down its row and column.', 'About to fire down its row and column.'],
   sergeant: ['Lining up on you.', 'About to charge the red line.'],
+  ringtone: ['Drawing breath. It rings on the turn after.', ''],
   boiler: ['Starting to build steam.', 'About to burst. Get clear, or hit it for 10 this turn.'],
 };
 
@@ -116,6 +118,8 @@ export class CaveScreen implements Screen {
   statEl!: HTMLElement;
   hintEl: HTMLElement | null = null;
   hint: Hint | null = null;
+  /** the card that names the cave is still up */
+  reading = false;
   ro: ResizeObserver | null = null;
   drag: { idx: number; ghost: HTMLElement } | null = null;
 
@@ -190,12 +194,12 @@ export class CaveScreen implements Screen {
       boss ? h('p', null, boss.text) : q ? h('p', null, h('b', null, q.name), ': ', q.text) : null,
       h('div', { class: 'need' }, boss ? 'Get past it.' : 'Find the way down.', ' Light ', h('b', null, cave.light)),
     );
-    this.el.appendChild(card);
     audio.sfx(boss ? 'fail' : 'whoosh');
-    const out = () => card.classList.add('out');
-    card.addEventListener('pointerdown', out);
-    setTimeout(out, boss ? 2600 : 1500);
-    setTimeout(() => card.remove(), boss ? 3200 : 2100);
+    this.reading = true;
+    void untilTap(this.el, card, 'Tap to start').then(() => {
+      this.reading = false;
+      if (!this.gone) this.checkHints();
+    });
   }
 
   // ---------------- rendering ----------------
@@ -246,7 +250,7 @@ export class CaveScreen implements Screen {
         h('b', null, cave.name),
         cave.boss ? h('small', { class: 'bad' }, CREATURES[cave.boss].pack ? `${boss.length} left · ${boss.reduce((n, m) => n + m.hp, 0)} HP` : `${boss[0]?.hp ?? 0}/${boss[0]?.maxHp ?? 0} HP`) : h('small', null, q ? q.name : STRATA[Math.min(cave.stratum, CORE)].name),
       ),
-      h('div', { class: 'hud-mid' }, hpPill(this.shownHp, cave.maxHp, cave.block), this.hatEl(), h('span', { class: 'quartz' }, `${Q}${this.run.quartz}`, cave.found ? h('small', null, `+${cave.found}`) : null)),
+      h('div', { class: 'hud-mid' }, hpPill(this.shownHp, cave.maxHp, cave.block), this.hatEl(), h('span', { class: 'quartz' }, `${Q}${this.run.quartz}`, cave.found ? h('small', null, `${cave.found > 0 ? '+' : '−'}${Math.abs(cave.found)}`) : null)),
     );
   }
 
@@ -344,7 +348,7 @@ export class CaveScreen implements Screen {
     );
     const dmg = f?.damage ?? 0;
     const end = btn(
-      h('span', null, 'END TURN', h('small', null, f?.dead ? `−${dmg} HP: fatal` : dmg > 0 ? (f!.dark === dmg ? `the dark takes ${dmg}` : `you take ${dmg}`) : cave.light <= 0 ? 'the dark closes in' : `Light ${cave.light} → ${Math.max(0, cave.light - 1)}`)),
+      h('span', null, 'END TURN', h('small', null, f?.dead ? `−${dmg} HP: fatal` : dmg > 0 ? (f!.dark === dmg ? `the dark takes ${dmg}` : `you take ${dmg}`) : cave.light <= 0 ? 'the dark closes in' : `Light ${cave.light} → ${f?.light ?? Math.max(0, cave.light - 1)}`)),
       () => this.endTurn(),
       `end ${dmg > 0 ? (f!.dark === dmg ? 'gloom' : 'hurt') : ''} ${f?.dead ? 'fatal' : ''} ${onExit && open ? 'second' : ''}`,
       off,
@@ -516,7 +520,11 @@ export class CaveScreen implements Screen {
         : f?.note === 'aim' ? AIM[m.id]?.[0] ?? 'Taking aim.'
         : f?.note === 'beam' ? AIM[m.id]?.[1] ?? 'About to fire.'
         : f?.dmg ? `Will hit you for ${f.dmg}.`
+        : f?.note === 'steal' ? `Will take ${Q}${f.n} from you.`
+        : f?.note === 'snuff' ? `Will take ${f.n} Light.`
+        : f?.note === 'ring' ? 'About to wake the whole cave.'
         : f?.note === 'drain' ? 'Will drain a relay.'
+        : m.bag ? `Running off with ${Q}${m.bag} of yours.`
         : f?.moves ? 'Will move.' : 'Waiting.';
       const more = h('em', { class: 'link', onTap: () => { const mm = modal(h('div', null, mobInfo(m.id, this.app.profile.guide.includes(m.id) || this.run.photos.includes(m.id)), btn('Close', () => mm.close(), 'ghost wide'))); } }, 'more');
       return this.renderInfo(h('span', null,
@@ -599,7 +607,9 @@ export class CaveScreen implements Screen {
 
   // ---------------- actions ----------------
   play(idx: number, cell: number) {
-    return this.act(() => runPlay(this.run, idx, cell));
+    const go = () => this.act(() => runPlay(this.run, idx, cell));
+    if (previewPlay(this.cave, this.ctx, new Rng(this.run.rng), idx, cell).after.phase === 'dead') return confirmModal('That would kill you', `Playing ${CARDS[this.cave.hand[idx].id].name} here costs more HP than you have left.`, 'Play it anyway', go, true);
+    return go();
   }
 
   endTurn() {
@@ -638,7 +648,7 @@ export class CaveScreen implements Screen {
     if (this.gone) return;
     this.busy = false;
     this.handleLore(res.lore);
-    for (const id of res.guide) toast(`Field guide: ${CREATURES[id].name}`, 'good');
+    if (res.guide.length) toast(`Field guide: ${res.guide.map((id) => CREATURES[id].name).join(', ')}`, 'good');
     this.renderAll();
     if (this.cave.phase !== 'play') return this.finish();
     this.checkHints();
@@ -796,6 +806,24 @@ export class CaveScreen implements Screen {
         case 'backup': toast('Cloud Backup restored you.', 'good'); audio.sfx('fullbars'); this.shownHp = cave.hp; this.renderTop(); await wait(300); break;
         case 'light': b.float(cave.pos, `${(e.n ?? 0) < 0 ? '−' : '+'}${Math.abs(e.n ?? 0)} Light`, b.pal.warm, 14); audio.sfx('fullbars'); break;
         case 'gain': b.float(cave.pos, e.text ?? '', b.pal.warm, 14); audio.sfx('mult'); break;
+        case 'steal':
+          if (e.uid !== undefined) b.doLunge(e.uid, cave.pos);
+          b.float(cave.pos, `−${Q}${e.n ?? 0}`, '#d59bff', 16, 1.3);
+          audio.sfx('junk'); haptic.light(); this.renderTop();
+          await wait(220);
+          break;
+        case 'snuff':
+          if (e.uid !== undefined) b.doLunge(e.uid, cave.pos);
+          b.float(cave.pos, `−${e.n ?? 0} Light`, b.pal.warm, 16, 1.3);
+          audio.sfx('burnout'); haptic.light(); this.renderStatus();
+          await wait(220);
+          break;
+        case 'ring':
+          b.float(cell, 'RING RING', '#ffb03d', 15, 1.4);
+          b.ring(cell, '#ffb03d', b.cs * 7, 0.9, 3);
+          audio.sfx('modem'); haptic.warning();
+          await wait(300);
+          break;
         case 'drain': b.float(cell, 'DRAINED', '#ff6a6a', 12); break;
         case 'dark':
           if (e.n === 1) { toast('Your lamp is out. The dark is closing in.', 'bad'); audio.sfx('burnout'); } else audio.sfx('whoosh');
@@ -807,10 +835,7 @@ export class CaveScreen implements Screen {
           audio.sfx('clear');
           haptic.success();
           const lit = cave.light > 0;
-          const note = h('div', { class: 'cleared' }, h('b', null, 'FLOOR CLEARED'), h('span', null, lit ? 'but the light is going out' : 'get to a way down'));
-          this.board.canvas.parentElement!.appendChild(note);
-          setTimeout(() => note.classList.add('out'), 2400);
-          setTimeout(() => note.remove(), 2900);
+          notice(h('div', { class: 'cleared' }, h('b', null, 'FLOOR CLEARED'), h('span', null, lit ? 'but the light is going out' : 'get to a way down')));
           await wait(350);
           break;
         }
@@ -830,9 +855,7 @@ export class CaveScreen implements Screen {
         pop.remove();
         const m = modal(h('div', { class: 'lore-read' }, h('small', { class: 'muted' }, l.kind.toUpperCase()), h('h3', null, l.title), h('pre', null, l.body), btn('Close', () => m.close(), 'ghost wide')));
       } }, h('small', null, 'DATA PACKET RECOVERED'), h('b', null, l.title), h('small', { class: 'muted' }, 'tap to read'));
-      this.el.appendChild(pop);
-      setTimeout(() => pop.classList.add('out'), 4200);
-      setTimeout(() => pop.remove(), 4800);
+      notice(pop);
     }
   }
 
@@ -847,13 +870,13 @@ export class CaveScreen implements Screen {
     await sleep(250);
     const card = h('div', { class: `result ${won ? 'win' : 'lose'}` },
       h('h2', null, won ? (cave.boss ? 'WARDEN PASSED' : 'DEEPER') : 'LIGHTS OUT'),
-      h('p', null, won ? (cave.found ? `${Q}${cave.found} found` : 'Onward.') : `Lost to ${this.run.cause ?? 'the deep'}.`),
+      h('p', null, won ? (cave.found > 0 ? `${Q}${cave.found} found` : cave.found < 0 ? `${Q}${-cave.found} stolen` : 'Onward.') : `Lost to ${this.run.cause ?? 'the deep'}.`),
     );
-    this.el.appendChild(card);
+    const read = untilTap(this.el, card);
     audio.sfx(won ? 'clear' : 'fail');
     if (won) haptic.success(); else haptic.warning();
     audio.intensity = 0.1;
-    await sleep(won ? 1100 : 1700);
+    await read;
     if (this.gone) return; // quit to title meanwhile: Continue picks the result up from the save
     finishCave(this.run);
     if (this.run.phase === 'over') this.app.finishRun();
@@ -868,7 +891,7 @@ export class CaveScreen implements Screen {
 
   // ---------------- first-run hints ----------------
   checkHints(): void {
-    if (this.ended) return;
+    if (this.ended || this.reading) return;
     if (this.hint) {
       if (this.hint.done?.(this)) this.closeHint();
       else { this.board.highlight = this.hint.mark?.(this) ?? []; return; }

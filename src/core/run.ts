@@ -192,6 +192,7 @@ function startCave(run: RunState, opt: CaveOption, r: Rng) {
     { name: opt.name, stratum: s, boss, quirk: opt.quirk, depth: run.caveIndex, gen, kit: tutorial ? tutorialKit(run) : run.kit, hp: run.hp, maxHp: run.maxHp, noShuffle: tutorial },
     r, ctx,
   );
+  run.cave.purse = run.quartz;
   run.phase = 'cave';
 }
 
@@ -281,9 +282,10 @@ export function finishCave(run: RunState) {
   let quartz = 0;
   const add = (label: string, n: number) => { if (n) { breakdown.push([label, n]); quartz += n; } };
   add(isBoss ? 'Warden passed' : 'Cave charted', isBoss ? 20 : 8 + 2 * Math.min(run.stratum, 6));
-  add('Found below', cave.found);
+  add('Found below', Math.max(0, cave.found));
   if (!isBoss) add(`Lamp oil left ×${Math.min(6, cave.light)}`, Math.min(6, cave.light));
   add('Cave bonus', Math.max(-quartz, opt.bonusQuartz));
+  add('Stolen', Math.min(0, cave.found));
   if (ctx.apps.has('interest')) add('Quartz Savings', Math.min(at(ctx, 'interest', [3, 5, 8]), Math.floor((run.quartz + quartz) / at(ctx, 'interest', [15, 10, 10]))));
   run.quartz += quartz;
   run.stats.quartz += quartz;
