@@ -28,3 +28,4 @@ One row per upload, added by `tools/game.mjs`. Keep the wording `iOS, build N`, 
 | 1.0 | iOS, build 4 | 1159991 | 2026-12-26 | TestFlight |
 | 1.0 | iOS, build 5 | 6f57043 | 2026-12-26 | TestFlight |
 | 1.0 | iOS, build 7 | d8d80b2 | 2026-12-30 | TestFlight |
+| 1.0 | iOS, build 8 | 407a0bf | 2027-01-01 | TestFlight |
