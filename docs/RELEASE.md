@@ -15,8 +15,8 @@ Done:
 **Not done:**
 
 - Not submitted to the App Store
-- Nothing has run on a real iPhone. Real touch, audio unlock, the silent switch, haptics, backgrounding and
-  performance are unverified (the simulator measured 20 to 45 fps on shared build machines)
+- The device test pass below has not been worked through item by item. TestFlight builds have been played on a
+  real iPhone
 - No StoreKit bridge. The default paid-up-front edition does not need one; the free-to-try edition does
 
 ## Build on a Mac
@@ -43,9 +43,9 @@ The project uses Swift Package Manager for Capacitor plugins (no CocoaPods).
 `.github/workflows/ios.yml` runs on a GitHub Mac when started by hand: it builds the app, plays it in the
 iPhone Simulator (screenshots are kept as a build artifact) and makes an unsigned device build.
 
-`.github/workflows/testflight.yml` signs and uploads to TestFlight. Start it by hand from the Actions tab. Build 1.0 (1) was
-signed and uploaded this way on 2026-12-22. From April 2027 Apple requires the iOS 27 SDK (Xcode 27); that build
-used iOS 26.5. One-time setup:
+`.github/workflows/testflight.yml` signs a tagged version and uploads it to TestFlight. How releases work is in
+`docs/standards/git-workflow.md`, and every upload is logged in `docs/RELEASES.md`. From April 2027 Apple requires
+the iOS 27 SDK (Xcode 27); build 1 used iOS 26.5. One-time setup:
 
 1. developer.apple.com → Identifiers: register the bundle id `com.stevepursell.dimwit` (permanent after release).
 2. App Store Connect → Apps → New App: pick that bundle id and reserve the name.
