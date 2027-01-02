@@ -1,0 +1,20 @@
+{
+	"name": "Dimwit",
+	"engine": "web",
+	"handsOff": false,
+	"apple": true,
+	"itch": "neon-arterial/dimwit",
+	"builds": "F:/Dev/_builds",
+	"test": [
+		["npm", "test"],
+		["npm", "run", "build"],
+		["npm", "run", "build:itch"]
+	],
+	"targets": {
+		"web": { "command": ["npm", "run", "build:itch"], "from": "dist-itch", "file": "index.html", "channel": "html5" }
+	},
+	"ios": {
+		"prepare": [["npm", "run", "ios:sync"]],
+		"folders": ["ios", "node_modules/@capacitor"]
+	}
+}
